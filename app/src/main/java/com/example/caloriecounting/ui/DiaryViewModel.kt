@@ -1,0 +1,563 @@
+package com.example.caloriecounting.ui
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.caloriecounting.data.BarcodeFood
+import com.example.caloriecounting.data.BarcodeFoodDao
+import com.example.caloriecounting.data.DiaryBackup
+import com.example.caloriecounting.data.CalendarDao
+import com.example.caloriecounting.data.CalendarEntry
+import com.example.caloriecounting.data.CalendarReminders
+import com.example.caloriecounting.data.CalorieDatabase
+import com.example.caloriecounting.data.DayDraft
+import com.example.caloriecounting.data.DiaryColorCount
+import com.example.caloriecounting.data.EntryDao
+import com.example.caloriecounting.data.BarcodeLookup
+import com.example.caloriecounting.data.FoodLookup
+import com.example.caloriecounting.data.GeminiAnswer
+import com.example.caloriecounting.data.GeminiLookup
+import com.example.caloriecounting.data.FoundProduct
+import com.example.caloriecounting.data.FatSecretHistory
+import com.example.caloriecounting.data.Favorite
+import com.example.caloriecounting.data.FavoriteDao
+import com.example.caloriecounting.data.MonthNote
+import com.example.caloriecounting.data.MonthNoteDao
+import com.example.caloriecounting.data.WeighInDao
+import com.example.caloriecounting.data.WorkoutDao
+import com.example.caloriecounting.data.WorkoutType
+import com.example.caloriecounting.data.WorkoutTypeDao
+import com.example.caloriecounting.data.labelsJson
+import com.example.caloriecounting.data.StarPraise
+import com.example.caloriecounting.data.diaryWriteMutex
+import com.example.caloriecounting.ui.theme.ThemeDark
+import com.example.caloriecounting.ui.theme.ThemeLight
+import com.example.caloriecounting.ui.theme.ThemeSystem
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.YearMonth
+import java.time.ZoneId
+
+class DiaryViewModel(
+    private val dao: EntryDao,
+    private val favoritesDao: FavoriteDao,
+    private val workoutsDao: WorkoutDao,
+    private val weighInsDao: WeighInDao,
+    private val barcodeFoodDao: BarcodeFoodDao,
+    private val workoutTypesDao: WorkoutTypeDao,
+    private val calendarDao: CalendarDao,
+    private val monthNoteDao: MonthNoteDao,
+    private val appContext: Context,
+    private val prefs: SharedPreferences
+) : ViewModel() {
+    val entries = dao.observeAll()
+    val favorites = favoritesDao.observeAll()
+    val workouts = workoutsDao.observeAll()
+    val workoutTypes = workoutTypesDao.observeAll()
+    val weighIns = weighInsDao.observeAll()
+    val calendarEntries = calendarDao.observeAll()
+    val monthNotes = monthNoteDao.observeAll()
+    val barcodes = barcodeFoodDao.observeAll()
+    private val goalState = MutableStateFlow(
+        prefs.getInt(GoalKey, DefaultDailyGoal).coerceAtLeast(1)
+    )
+    val goal = goalState.asStateFlow()
+    private val goalHistoryState = MutableStateFlow(decodeGoalHistory(prefs.getString(GoalHistoryKey, null)))
+    val goalHistory = goalHistoryState.asStateFlow()
+    private val startWeightState = MutableStateFlow(prefs.getInt(StartWeightKey, DefaultStartTenths))
+    val startWeight = startWeightState.asStateFlow()
+    private val goalWeightState = MutableStateFlow(prefs.getInt(GoalWeightKey, DefaultGoalTenths))
+    val goalWeight = goalWeightState.asStateFlow()
+    private val maleState = MutableStateFlow(prefs.getBoolean(MaleKey, true))
+    val male = maleState.asStateFlow()
+    private val heightState = MutableStateFlow(prefs.getInt(HeightKey, DefaultHeightCm))
+    val heightCm = heightState.asStateFlow()
+    private val ageState = MutableStateFlow(prefs.getInt(AgeKey, DefaultAge))
+    val ageYears = ageState.asStateFlow()
+    private val foodBaseKeyState = MutableStateFlow(prefs.getString(FoodBaseKey, "").orEmpty())
+    val foodBaseKey = foodBaseKeyState.asStateFlow()
+    private val geminiKeyState = MutableStateFlow(prefs.getString(GeminiKey, "").orEmpty())
+    val geminiKey = geminiKeyState.asStateFlow()
+    private val themeState = MutableStateFlow(savedTheme(prefs.getString(ThemeKey, ThemeSystem)))
+    val themeMode = themeState.asStateFlow()
+    private val starState = MutableStateFlow(readStar(prefs))
+    val starRules = starState.asStateFlow()
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            FatSecretHistory.importIfNeeded(prefs)
+            seedWeights()
+            applyBasal()
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            calendarDao.notifying().forEach { CalendarReminders.schedule(appContext, it) }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            combine(dao.observeAll(), workoutsDao.observeAll(), goalHistory, starRules, goal) { entries, workouts, history, rules, currentGoal ->
+                StarPraise.sync(appContext, entries, workouts, history, rules, currentGoal)
+            }.collect { }
+        }
+    }
+
+    fun saveCalendarDay(day: LocalDate, drafts: List<DayDraft>) {
+        val epoch = day.toEpochDay()
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = calendarDao.forDay(epoch)
+            val clean = drafts.map {
+                it.copy(
+                    text = it.text.trim().take(400),
+                    color = it.color.coerceIn(0, DiaryColorCount - 1)
+                )
+            }.filter { it.text.isNotEmpty() }
+            val keep = clean.map { it.id }.filter { it > 0L }.toSet()
+            existing.filter { it.id !in keep }.forEach { entry ->
+                calendarDao.deleteById(entry.id)
+                CalendarReminders.cancel(appContext, entry.id)
+            }
+            clean.forEach { draft ->
+                val id = if (draft.id > 0L && existing.any { it.id == draft.id }) {
+                    calendarDao.update(draft.id, draft.text, draft.color, draft.notify)
+                    draft.id
+                } else {
+                    calendarDao.insert(
+                        CalendarEntry(
+                            day = epoch,
+                            text = draft.text,
+                            color = draft.color,
+                            notify = draft.notify
+                        )
+                    )
+                }
+                val stored = CalendarEntry(
+                    id = id,
+                    day = epoch,
+                    text = draft.text,
+                    color = draft.color,
+                    notify = draft.notify
+                )
+                if (draft.notify) CalendarReminders.schedule(appContext, stored)
+                else CalendarReminders.cancel(appContext, id)
+            }
+        }
+    }
+
+    fun saveMonthNote(month: YearMonth, text: String) {
+        val key = month.toString()
+        val clean = text.trim().take(2000)
+        viewModelScope.launch(Dispatchers.IO) {
+            if (clean.isEmpty()) monthNoteDao.delete(key)
+            else monthNoteDao.upsert(MonthNote(month = key, text = clean))
+        }
+    }
+
+    fun add(name: String, kcal: Int, grams: Int, kcalPer100g: Int, day: LocalDate) {
+        val moment = if (day == LocalDate.now()) {
+            LocalDateTime.now()
+        } else {
+            day.atTime(12, 0)
+        }
+        viewModelScope.launch {
+            dao.insert(
+                FoodEntry(
+                    name = name.trim(),
+                    kcal = kcal,
+                    eatenAt = moment.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+                    grams = grams.coerceAtLeast(0),
+                    kcalPer100g = kcalPer100g.coerceAtLeast(0)
+                )
+            )
+        }
+    }
+
+    fun delete(id: Long) {
+        viewModelScope.launch { dao.deleteById(id) }
+    }
+
+    fun update(id: Long, name: String, kcal: Int, grams: Int, kcalPer100g: Int) {
+        val clean = name.trim()
+        if (id <= 0L || clean.isEmpty() || kcal <= 0) return
+        viewModelScope.launch {
+            dao.update(id, clean, kcal, grams.coerceAtLeast(0), kcalPer100g.coerceAtLeast(0))
+        }
+    }
+
+    fun saveFavorite(name: String, grams: Int, kcal: Int) {
+        val clean = name.trim()
+        if (clean.isEmpty() || kcal <= 0 || grams < 0) return
+        viewModelScope.launch {
+            val exists = favoritesDao.all().any {
+                it.name.equals(clean, ignoreCase = true) && it.grams == grams
+            }
+            if (!exists) {
+                favoritesDao.insert(Favorite(name = clean, grams = grams, kcal = kcal))
+            }
+        }
+    }
+
+    fun deleteFavorite(id: Long) {
+        viewModelScope.launch { favoritesDao.deleteById(id) }
+    }
+
+    fun addWorkoutType(name: String, labels: List<String>) {
+        val clean = name.trim()
+        val fields = labels.map { it.trim() }.filter { it.isNotBlank() }
+        if (clean.isBlank() || fields.isEmpty()) return
+        viewModelScope.launch {
+            workoutTypesDao.insert(WorkoutType(name = clean, fields = labelsJson(fields)))
+        }
+    }
+
+    fun updateWorkoutType(id: Long, name: String, labels: List<String>) {
+        val clean = name.trim()
+        val fields = labels.map { it.trim() }.filter { it.isNotBlank() }
+        if (id <= 0L || clean.isBlank() || fields.isEmpty()) return
+        viewModelScope.launch {
+            workoutTypesDao.update(id, clean, labelsJson(fields))
+        }
+    }
+
+    fun deleteWorkoutType(id: Long) {
+        viewModelScope.launch { workoutTypesDao.deleteById(id) }
+    }
+
+    fun addCustomWorkout(typeId: Long, day: LocalDate, minutes: Int, kcal: Int, details: String) {
+        if (typeId <= 0L || details.isBlank()) return
+        val moment = if (day == LocalDate.now()) LocalDateTime.now() else day.atTime(12, 0)
+        viewModelScope.launch {
+            workoutsDao.insert(
+                Workout(
+                    kind = "custom:$typeId",
+                    minutes = minutes.coerceAtLeast(0),
+                    kcal = kcal.coerceAtLeast(0),
+                    amount = 0,
+                    sets = 0,
+                    doneAt = moment.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+                    details = details
+                )
+            )
+        }
+    }
+
+    fun addWorkout(kind: WorkoutKind, day: LocalDate, minutes: Int, kcal: Int, amount: Int, sets: Int) {
+        if (kcal <= 0) return
+        val moment = if (day == LocalDate.now()) LocalDateTime.now() else day.atTime(12, 0)
+        viewModelScope.launch {
+            workoutsDao.insert(
+                Workout(
+                    kind = kind.key,
+                    minutes = minutes.coerceAtLeast(0),
+                    kcal = kcal,
+                    amount = amount.coerceAtLeast(0),
+                    sets = sets.coerceAtLeast(0),
+                    doneAt = moment.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                )
+            )
+        }
+    }
+
+    fun deleteWorkout(id: Long) {
+        viewModelScope.launch { workoutsDao.deleteById(id) }
+    }
+
+    fun updateWorkout(id: Long, minutes: Int, kcal: Int, amount: Int, sets: Int, details: String) {
+        if (id <= 0L || kcal < 0) return
+        viewModelScope.launch {
+            workoutsDao.update(
+                id,
+                minutes.coerceAtLeast(0),
+                kcal,
+                amount.coerceAtLeast(0),
+                sets.coerceAtLeast(0),
+                details
+            )
+        }
+    }
+
+    fun logWeight(day: LocalDate, tenths: Int) {
+        if (tenths !in 300..3000) return
+        val zone = ZoneId.systemDefault()
+        val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val moment = if (day == LocalDate.now()) {
+            LocalDateTime.now()
+        } else {
+            day.atTime(8, 0)
+        }.atZone(zone).toInstant().toEpochMilli()
+        viewModelScope.launch {
+            val existing = weighInsDao.onDay(start, end)
+            if (existing == null) {
+                weighInsDao.insert(WeighIn(tenths = tenths, weighedAt = moment))
+            } else {
+                weighInsDao.updateTenths(existing.id, tenths)
+            }
+            applyBasal(tenths)
+        }
+    }
+
+    fun deleteWeight(id: Long) {
+        viewModelScope.launch {
+            weighInsDao.deleteById(id)
+            applyBasal()
+        }
+    }
+
+    fun setWeightAnchors(startTenths: Int, goalTenths: Int) {
+        val start = startTenths.coerceIn(300, 3000)
+        val goal = goalTenths.coerceIn(300, 3000)
+        startWeightState.value = start
+        goalWeightState.value = goal
+        prefs.edit().putInt(StartWeightKey, start).putInt(GoalWeightKey, goal).apply()
+        viewModelScope.launch { applyBasal() }
+    }
+
+    suspend fun findBarcode(code: String): BarcodeLookup {
+        val clean = code.filter(Char::isDigit)
+        if (clean.isEmpty()) return BarcodeLookup(null)
+        val saved = barcodeFoodDao.byCode(clean)
+        if (saved != null) {
+            return BarcodeLookup(FoundProduct(saved.name, saved.kcalPer100g, saved.code))
+        }
+        return FoodLookup.byBarcode(clean, foodBaseKeyState.value)
+    }
+
+    fun rememberBarcode(code: String, name: String, kcalPer100g: Int) {
+        val clean = code.filter(Char::isDigit)
+        val title = name.trim()
+        if (clean.isEmpty() || title.isEmpty() || kcalPer100g <= 0) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = barcodeFoodDao.byCode(clean)
+            if (existing == null) {
+                barcodeFoodDao.insert(BarcodeFood(code = clean, name = title, kcalPer100g = kcalPer100g))
+            } else {
+                barcodeFoodDao.update(clean, title, kcalPer100g)
+            }
+        }
+    }
+
+    fun setFoodBaseKey(key: String) {
+        val clean = key.trim()
+        foodBaseKeyState.value = clean
+        prefs.edit().putString(FoodBaseKey, clean).apply()
+    }
+
+    fun setGeminiKey(key: String) {
+        val clean = key.trim()
+        geminiKeyState.value = clean
+        prefs.edit().putString(GeminiKey, clean).apply()
+    }
+
+    fun setTheme(mode: String) {
+        val clean = savedTheme(mode)
+        themeState.value = clean
+        prefs.edit().putString(ThemeKey, clean).apply()
+    }
+
+    fun setStarRules(ellipticalMinutes: Int, pages: Int, pushups: Int) {
+        val rules = StarRules(
+            ellipticalMinutes = ellipticalMinutes.coerceIn(1, 999),
+            pages = pages.coerceIn(1, 999),
+            pushups = pushups.coerceIn(1, 999)
+        )
+        starState.value = rules
+        prefs.edit()
+            .putInt(StarEllipticalKey, rules.ellipticalMinutes)
+            .putInt(StarPagesKey, rules.pages)
+            .putInt(StarPushupsKey, rules.pushups)
+            .apply()
+    }
+
+    suspend fun askGemini(code: String): GeminiAnswer = GeminiLookup.ask(code, geminiKeyState.value)
+
+    fun setBody(male: Boolean, heightCm: Int, ageYears: Int) {
+        val height = heightCm.coerceIn(120, 230)
+        val age = ageYears.coerceIn(10, 100)
+        maleState.value = male
+        heightState.value = height
+        ageState.value = age
+        prefs.edit().putBoolean(MaleKey, male).putInt(HeightKey, height).putInt(AgeKey, age).apply()
+        viewModelScope.launch { applyBasal() }
+    }
+
+    private suspend fun applyBasal(weightTenths: Int? = null) {
+        val tenths = weightTenths ?: weighInsDao.latest()?.tenths ?: startWeightState.value
+        val kcal = basalKcal(
+            weightKg = tenths / 10.0,
+            male = maleState.value,
+            heightCm = heightState.value,
+            ageYears = ageState.value
+        ) ?: return
+        setGoal(kcal)
+    }
+
+    private fun seedWeights() {
+        if (!prefs.contains(StartWeightKey)) {
+            prefs.edit().putInt(StartWeightKey, DefaultStartTenths).putInt(GoalWeightKey, DefaultGoalTenths).apply()
+        }
+    }
+
+    fun setGoal(kcal: Int) {
+        rememberGoal(kcal)
+    }
+
+    private fun rememberGoal(kcal: Int) {
+        val value = kcal.coerceIn(1, 20_000)
+        val previous = goalState.value.coerceIn(1, 20_000)
+        val today = LocalDate.now().toEpochDay()
+        val stored = goalHistoryState.value
+        val next = when {
+            stored.isEmpty() && value == previous -> stored
+            stored.isEmpty() -> listOf(GoalMark(0L, previous), GoalMark(today, value))
+                .distinctBy { it.day }
+                .sortedBy { it.day }
+            stored.maxBy { it.day }.kcal == value -> stored
+            else -> (stored.filterNot { it.day == today } + GoalMark(today, value)).sortedBy { it.day }
+        }
+        goalState.value = value
+        goalHistoryState.value = next
+        val editor = prefs.edit().putInt(GoalKey, value)
+        if (next.isNotEmpty()) editor.putString(GoalHistoryKey, encodeGoalHistory(next))
+        editor.apply()
+    }
+
+    fun replaceAll(backup: DiaryBackup) {
+        viewModelScope.launch(Dispatchers.IO) {
+            diaryWriteMutex.withLock {
+                FatSecretHistory.markImported(prefs)
+                dao.deleteAll()
+                if (backup.entries.isNotEmpty()) {
+                    dao.insertAll(backup.entries.map { it.copy(id = 0) })
+                }
+                backup.goal?.let { rememberGoal(it) }
+                val workouts = backup.workouts
+                if (workouts != null) {
+                    workoutsDao.deleteAll()
+                    if (workouts.isNotEmpty()) {
+                        workoutsDao.insertAll(workouts.map { it.copy(id = 0) })
+                    }
+                }
+                val workoutTypes = backup.workoutTypes
+                if (workoutTypes != null) {
+                    workoutTypesDao.deleteAll()
+                    if (workoutTypes.isNotEmpty()) {
+                        workoutTypesDao.insertAll(workoutTypes)
+                    }
+                }
+                backup.favorites?.let { items ->
+                    favoritesDao.deleteAll()
+                    if (items.isNotEmpty()) favoritesDao.insertAll(items.map { it.copy(id = 0) })
+                }
+                backup.weighIns?.let { items ->
+                    weighInsDao.deleteAll()
+                    if (items.isNotEmpty()) weighInsDao.insertAll(items.map { it.copy(id = 0) })
+                }
+                backup.barcodes?.let { items ->
+                    barcodeFoodDao.deleteAll()
+                    if (items.isNotEmpty()) barcodeFoodDao.insertAll(items.map { it.copy(id = 0) })
+                }
+                backup.calendar?.let { items ->
+                    calendarDao.notifying().forEach { CalendarReminders.cancel(appContext, it.id) }
+                    calendarDao.deleteAll()
+                    items.forEach { entry ->
+                        val id = calendarDao.insert(entry.copy(id = 0))
+                        val stored = entry.copy(id = id)
+                        if (stored.notify) CalendarReminders.schedule(appContext, stored)
+                    }
+                }
+                backup.monthNotes?.let { items ->
+                    monthNoteDao.deleteAll()
+                    if (items.isNotEmpty()) monthNoteDao.upsertAll(items)
+                }
+                backup.goalHistory?.let { marks ->
+                    goalHistoryState.value = marks
+                    prefs.edit().putString(GoalHistoryKey, encodeGoalHistory(marks)).apply()
+                }
+                backup.starRules?.let { setStarRules(it.ellipticalMinutes, it.pages, it.pushups) }
+                backup.theme?.let { setTheme(it) }
+                val editor = prefs.edit()
+                backup.male?.let { maleState.value = it; editor.putBoolean(MaleKey, it) }
+                backup.heightCm?.let { heightState.value = it; editor.putInt(HeightKey, it) }
+                backup.ageYears?.let { ageState.value = it; editor.putInt(AgeKey, it) }
+                backup.startWeight?.let { startWeightState.value = it; editor.putInt(StartWeightKey, it) }
+                backup.goalWeight?.let { goalWeightState.value = it; editor.putInt(GoalWeightKey, it) }
+                editor.apply()
+                applyBasal()
+            }
+        }
+    }
+
+    companion object {
+        private const val GoalKey = "daily_goal"
+        private const val GoalHistoryKey = "goal_history"
+
+        private fun decodeGoalHistory(raw: String?): List<GoalMark> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return raw.split(',').mapNotNull { part ->
+                val bits = part.split(':')
+                if (bits.size != 2) return@mapNotNull null
+                val day = bits[0].toLongOrNull() ?: return@mapNotNull null
+                val kcal = bits[1].toIntOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+                GoalMark(day, kcal)
+            }.sortedBy { it.day }
+        }
+
+        private fun encodeGoalHistory(marks: List<GoalMark>): String =
+            marks.joinToString(",") { "${it.day}:${it.kcal}" }
+        private const val StartWeightKey = "start_weight_tenths"
+        private const val GoalWeightKey = "goal_weight_tenths"
+        private const val MaleKey = "sex_male"
+        private const val HeightKey = "height_cm"
+        private const val AgeKey = "age_years"
+        private const val FoodBaseKey = "foodbase_key"
+        private const val GeminiKey = "gemini_key"
+        private const val ThemeKey = "theme_mode"
+        private const val StarEllipticalKey = "star_elliptical"
+        private const val StarPagesKey = "star_pages"
+        private const val StarPushupsKey = "star_pushups"
+
+        private fun readStar(prefs: SharedPreferences): StarRules = StarRules(
+            ellipticalMinutes = prefs.getInt(StarEllipticalKey, 30).coerceIn(1, 999),
+            pages = prefs.getInt(StarPagesKey, 30).coerceIn(1, 999),
+            pushups = prefs.getInt(StarPushupsKey, 30).coerceIn(1, 999)
+        )
+
+        private fun savedTheme(mode: String?): String = when (mode) {
+            ThemeLight, ThemeDark -> mode
+            else -> ThemeSystem
+        }
+        private const val DefaultStartTenths = 700
+        private const val DefaultGoalTenths = 700
+        private const val DefaultHeightCm = 170
+        private const val DefaultAge = 30
+
+        fun factory(context: Context): ViewModelProvider.Factory {
+            val appContext = context.applicationContext
+            return object : ViewModelProvider.Factory {
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    val prefs = appContext.getSharedPreferences("calorie", Context.MODE_PRIVATE)
+                    @Suppress("UNCHECKED_CAST")
+                    val database = CalorieDatabase.get(appContext)
+                    return DiaryViewModel(
+                        database.entryDao(),
+                        database.favoriteDao(),
+                        database.workoutDao(),
+                        database.weighInDao(),
+                        database.barcodeFoodDao(),
+                        database.workoutTypeDao(),
+                        database.calendarDao(),
+                        database.monthNoteDao(),
+                        appContext,
+                        prefs
+                    ) as T
+                }
+            }
+        }
+    }
+}
