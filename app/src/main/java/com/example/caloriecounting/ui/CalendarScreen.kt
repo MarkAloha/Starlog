@@ -90,6 +90,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import com.example.caloriecounting.data.CalendarEntry
 import com.example.caloriecounting.data.DayDraft
 import com.example.caloriecounting.data.MonthNote
+import com.example.caloriecounting.data.TaskDay
+import com.example.caloriecounting.data.TaskSleep
+import com.example.caloriecounting.data.formatMinute
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -414,10 +417,13 @@ private fun DaySheet(
     val context = LocalContext.current
     var drafts by remember(day) {
         mutableStateOf(
-            entries.map { DayDraft(it.id, it.text, it.color, it.notify) }.ifEmpty { listOf(DayDraft()) }
+            entries.map {
+                DayDraft(it.id, it.text, it.color, it.notify, it.minute, it.block, it.done)
+            }.ifEmpty { listOf(DayDraft()) }
         )
     }
     var pendingNotify by remember(day) { mutableStateOf<Int?>(null) }
+    var timeIndex by remember(day) { mutableStateOf<Int?>(null) }
     var note by remember(day) { mutableStateOf<String?>(null) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val index = pendingNotify
@@ -529,13 +535,45 @@ private fun DaySheet(
                                     )
                                 }
                             }
+                            Spacer(Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(TaskDay to "День", TaskSleep to "Перед сном").forEach { (block, label) ->
+                                    val selected = draft.block == block
+                                    Text(
+                                        text = label,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(
+                                                if (selected) MaterialTheme.colorScheme.inverseSurface
+                                                else Color.Transparent
+                                            )
+                                            .clickable {
+                                                drafts = drafts.mapIndexed { item, current ->
+                                                    if (item == index) current.copy(block = block) else current
+                                                }
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.inverseOnSurface
+                                        } else {
+                                            MaterialTheme.colorScheme.onBackground
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
+                            }
                             Spacer(Modifier.height(8.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = "Уведомление в 9:00",
+                                    text = "Уведомление",
                                     modifier = Modifier.weight(1f),
                                     style = MaterialTheme.typography.bodyLarge
                                 )
+                                if (draft.notify) {
+                                    TextButton(onClick = { timeIndex = index }) {
+                                        Text(formatMinute(draft.minute))
+                                    }
+                                }
                                 Switch(
                                     checked = draft.notify,
                                     onCheckedChange = { checked ->
@@ -556,6 +594,26 @@ private fun DaySheet(
                                                 pendingNotify = index
                                                 permission.launch(Manifest.permission.POST_NOTIFICATIONS)
                                             }
+                                        }
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        uncheckedThumbColor = Color.Black,
+                                        uncheckedTrackColor = Color.White,
+                                        uncheckedBorderColor = Color.Black
+                                    )
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "Сделано",
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                                Switch(
+                                    checked = draft.done,
+                                    onCheckedChange = { checked ->
+                                        drafts = drafts.mapIndexed { item, current ->
+                                            if (item == index) current.copy(done = checked) else current
                                         }
                                     },
                                     colors = SwitchDefaults.colors(
@@ -630,6 +688,20 @@ private fun DaySheet(
                 Text("Сохранить", style = MaterialTheme.typography.bodyLarge)
             }
         }
+    }
+    val editing = timeIndex
+    if (editing != null && editing in drafts.indices) {
+        MinuteDialog(
+            minute = drafts[editing].minute,
+            title = "Время уведомления",
+            onDismiss = { timeIndex = null },
+            onPick = { picked ->
+                drafts = drafts.mapIndexed { item, current ->
+                    if (item == editing) current.copy(minute = picked) else current
+                }
+                timeIndex = null
+            }
+        )
     }
 }
 

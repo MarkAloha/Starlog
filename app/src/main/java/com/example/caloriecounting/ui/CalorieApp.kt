@@ -83,6 +83,9 @@ import com.example.caloriecounting.data.BarcodeFood
 import com.example.caloriecounting.data.BarcodeLookup
 import com.example.caloriecounting.data.CalendarEntry
 import com.example.caloriecounting.data.DayDraft
+import com.example.caloriecounting.data.DayPlan
+import com.example.caloriecounting.data.MorningPlan
+import com.example.caloriecounting.data.RitualItem
 import com.example.caloriecounting.data.DiaryBackup
 import com.example.caloriecounting.data.DiaryBackupCodec
 import com.example.caloriecounting.data.StarPraise
@@ -103,10 +106,12 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.YearMonth
 
 private enum class AppTab(val label: String) {
     Food("Еда"),
+    Day("День"),
     Diary("Дневник"),
     Workout("Тренировки"),
     Chart("График")
@@ -134,6 +139,9 @@ fun CalorieApp(openChart: Boolean = false) {
     val starRules by viewModel.starRules.collectAsState()
     val calendarEntries by viewModel.calendarEntries.collectAsState(emptyList())
     val monthNotes by viewModel.monthNotes.collectAsState(emptyList())
+    val morning by viewModel.morning.collectAsState()
+    val daySession by viewModel.session.collectAsState()
+    val colorfulDay by viewModel.colorful.collectAsState()
     val barcodes by viewModel.barcodes.collectAsState(emptyList())
     CalorieCountingTheme(darkTheme = themeIsDark(themeMode, isSystemInDarkTheme())) {
     CalorieScaffold(
@@ -183,7 +191,20 @@ fun CalorieApp(openChart: Boolean = false) {
         calendarEntries = calendarEntries,
         monthNotes = monthNotes,
         onSaveCalendarDay = viewModel::saveCalendarDay,
-        onSaveMonthNote = viewModel::saveMonthNote
+        onSaveMonthNote = viewModel::saveMonthNote,
+        morning = morning,
+        onStartMorning = viewModel::beginDay,
+        onFinishDay = viewModel::finishDayStage,
+        onFinishSecond = viewModel::finishSecondStage,
+        onSyncDay = viewModel::syncDay,
+        onToggleLook = viewModel::toggleLook,
+        dayPhase = daySession.phase,
+        colorfulDay = colorfulDay,
+        onDeleteTask = viewModel::deleteTask,
+        onToggleRitual = viewModel::toggleRitual,
+        onSaveMorning = viewModel::saveMorning,
+        onAddTask = viewModel::addTask,
+        onToggleTask = viewModel::toggleTask
     )
     }
 }
@@ -237,9 +258,34 @@ private fun CalorieScaffold(
     calendarEntries: List<CalendarEntry> = emptyList(),
     monthNotes: List<MonthNote> = emptyList(),
     onSaveCalendarDay: (LocalDate, List<DayDraft>) -> Unit = { _, _ -> },
-    onSaveMonthNote: (YearMonth, String) -> Unit = { _, _ -> }
+    onSaveMonthNote: (YearMonth, String) -> Unit = { _, _ -> },
+    morning: MorningPlan = MorningPlan(),
+    onStartMorning: () -> Unit = {},
+    onFinishDay: () -> Unit = {},
+    onFinishSecond: () -> Unit = {},
+    onSyncDay: (LocalDateTime) -> Unit = {},
+    onToggleLook: () -> Unit = {},
+    dayPhase: String = "start",
+    colorfulDay: Boolean = false,
+    onDeleteTask: (Long) -> Unit = {},
+    onToggleRitual: (Long) -> Unit = {},
+    onSaveMorning: (List<RitualItem>, Int, Int) -> Unit = { _, _, _ -> },
+    onAddTask: (LocalDate, Int, String) -> Unit = { _, _, _ -> },
+    onToggleTask: (Long, Boolean) -> Unit = { _, _ -> }
 ) {
-    var tab by remember { mutableStateOf(if (openChart) AppTab.Chart else AppTab.Food) }
+    var tab by remember {
+        mutableStateOf(
+            when {
+                openChart -> AppTab.Chart
+                DayPlan.openTicks.value > 0 -> AppTab.Day
+                else -> AppTab.Food
+            }
+        )
+    }
+    val openDay by DayPlan.openTicks.collectAsState()
+    LaunchedEffect(openDay) {
+        if (openDay > 0) tab = AppTab.Day
+    }
     var day by remember { mutableStateOf(LocalDate.now()) }
     var showAdd by remember { mutableStateOf(false) }
     var showWorkoutAdd by remember { mutableStateOf(false) }
@@ -322,7 +368,10 @@ private fun CalorieScaffold(
         ageYears = ageYears,
         startWeight = startWeight,
         goalWeight = goalWeight,
-        theme = themeMode
+        theme = themeMode,
+        ritual = morning.items.map { it.text },
+        morningMinute = morning.morningMinute,
+        timerMinutes = morning.timerMinutes
     )
 
     fun shareExport() {
@@ -517,6 +566,23 @@ private fun CalorieScaffold(
                 modifier = Modifier.padding(padding)
             )
 
+            AppTab.Day -> DayScreen(
+                entries = calendarEntries,
+                morning = morning,
+                phase = dayPhase,
+                colorful = colorfulDay,
+                onStart = onStartMorning,
+                onFinishDay = onFinishDay,
+                onFinishSecond = onFinishSecond,
+                onSync = onSyncDay,
+                onToggleLook = onToggleLook,
+                onSaveMorning = onSaveMorning,
+                onAddTask = onAddTask,
+                onToggleTask = onToggleTask,
+                onDeleteTask = onDeleteTask,
+                modifier = Modifier.padding(padding)
+            )
+
             AppTab.Diary -> CalendarScreen(
                 entries = calendarEntries,
                 monthNotes = monthNotes,
@@ -692,7 +758,7 @@ private fun AppBottomBar(selected: AppTab, onSelect: (AppTab) -> Unit) {
                     Text(
                         text = tab.label,
                         style = MaterialTheme.typography.bodyMedium,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         maxLines = 1,
                         softWrap = false,
                         color = if (isSelected) {

@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Калории</string>
+    <string name="day_widget_description">Серия дней и дела на сегодня</string>
 </resources>

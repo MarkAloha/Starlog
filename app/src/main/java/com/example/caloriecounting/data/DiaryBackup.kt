@@ -30,7 +30,10 @@ data class DiaryBackup(
     val ageYears: Int? = null,
     val startWeight: Int? = null,
     val goalWeight: Int? = null,
-    val theme: String? = null
+    val theme: String? = null,
+    val ritual: List<String>? = null,
+    val morningMinute: Int? = null,
+    val timerMinutes: Int? = null
 )
 
 object DiaryBackupCodec {
@@ -100,6 +103,9 @@ object DiaryBackupCodec {
                     .put("text", item.text)
                     .put("color", item.color)
                     .put("notify", item.notify)
+                    .put("minute", item.minute)
+                    .put("block", item.block)
+                    .put("done", item.done)
             )
         }
         val months = JSONArray()
@@ -138,6 +144,13 @@ object DiaryBackupCodec {
         backup.startWeight?.let { root.put("startWeight", it) }
         backup.goalWeight?.let { root.put("goalWeight", it) }
         backup.theme?.let { root.put("theme", it) }
+        backup.ritual?.let { items ->
+            val ritual = JSONArray()
+            items.forEach { ritual.put(it) }
+            root.put("ritual", ritual)
+        }
+        backup.morningMinute?.let { root.put("morningMinute", it) }
+        backup.timerMinutes?.let { root.put("timerMinutes", it) }
         return root.toString(2)
     }
 
@@ -220,7 +233,10 @@ object DiaryBackupCodec {
             ageYears = root.optInt("ageYears", -1).takeIf { root.has("ageYears") && it in 10..100 },
             startWeight = root.optInt("startWeight", -1).takeIf { root.has("startWeight") && it in 300..3000 },
             goalWeight = root.optInt("goalWeight", -1).takeIf { root.has("goalWeight") && it in 300..3000 },
-            theme = root.optString("theme").takeIf { root.has("theme") && it in setOf(ThemeSystem, ThemeLight, ThemeDark) }
+            theme = root.optString("theme").takeIf { root.has("theme") && it in setOf(ThemeSystem, ThemeLight, ThemeDark) },
+            ritual = if (root.has("ritual")) decodeRitual(root.optJSONArray("ritual") ?: return null) else null,
+            morningMinute = root.optInt("morningMinute", -1).takeIf { root.has("morningMinute") && it in 0..1439 },
+            timerMinutes = root.optInt("timerMinutes", -1).takeIf { root.has("timerMinutes") && it in 1..180 }
         )
     }
 
@@ -312,7 +328,26 @@ object DiaryBackupCodec {
             val text = item.optString("text").trim()
             val color = item.optInt("color", -1)
             if (day == Long.MIN_VALUE || text.isBlank() || color !in 0..9) return null
-            add(CalendarEntry(day = day, text = text, color = color, notify = item.optBoolean("notify")))
+            val minute = item.optInt("minute", DefaultNotifyMinute)
+            val block = item.optInt("block", TaskDay)
+            add(
+                CalendarEntry(
+                    day = day,
+                    text = text,
+                    color = color,
+                    notify = item.optBoolean("notify"),
+                    minute = if (minute in 0..1439) minute else DefaultNotifyMinute,
+                    block = if (block == TaskSleep) TaskSleep else TaskDay,
+                    done = item.optBoolean("done")
+                )
+            )
+        }
+    }
+
+    private fun decodeRitual(array: JSONArray): List<String> = buildList {
+        for (index in 0 until array.length()) {
+            val text = array.optString(index).trim()
+            if (text.isNotEmpty()) add(text.take(200))
         }
     }
 

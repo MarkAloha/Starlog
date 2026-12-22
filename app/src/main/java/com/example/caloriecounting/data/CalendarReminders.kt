@@ -30,8 +30,9 @@ object CalendarReminders {
     fun schedule(context: Context, entry: CalendarEntry) {
         val alarm = context.getSystemService(AlarmManager::class.java)
         val pending = pending(context, entry.id)
+        val minute = entry.minute.coerceIn(0, 1439)
         val trigger = LocalDate.ofEpochDay(entry.day)
-            .atTime(9, 0)
+            .atTime(minute / 60, minute % 60)
             .atZone(ZoneId.systemDefault())
             .toInstant()
             .toEpochMilli()
@@ -114,6 +115,8 @@ class CalendarBootReceiver : BroadcastReceiver() {
                 val entries = runBlocking { CalorieDatabase.get(context).calendarDao().notifying() }
                 entries.forEach { CalendarReminders.schedule(context, it) }
                 runBlocking { StarPraise.refresh(context) }
+                DayPlan.schedule(context)
+                DayWidget.refresh(context)
             } finally {
                 pending.finish()
             }
