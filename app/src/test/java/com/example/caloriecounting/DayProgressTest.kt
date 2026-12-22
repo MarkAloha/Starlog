@@ -1,12 +1,22 @@
 package com.example.caloriecounting
 
 import com.example.caloriecounting.data.CalendarEntry
+import com.example.caloriecounting.data.StageClose
+import com.example.caloriecounting.data.TaskBacklog
 import com.example.caloriecounting.data.TaskDay
+import com.example.caloriecounting.data.TaskDeleted
+import com.example.caloriecounting.data.TaskKept
+import com.example.caloriecounting.data.TaskShift
 import com.example.caloriecounting.data.TaskSleep
 import com.example.caloriecounting.data.dayClosed
 import com.example.caloriecounting.data.daysLabel
 import com.example.caloriecounting.data.formatRemaining
+import com.example.caloriecounting.data.RitualItem
+import com.example.caloriecounting.data.stageDay
+import com.example.caloriecounting.ui.WorkoutKind
+import com.example.caloriecounting.ui.routinePlans
 import com.example.caloriecounting.data.streakCount
+import com.example.caloriecounting.data.taskShift
 import com.example.caloriecounting.data.widgetPrompt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -65,12 +75,99 @@ class DayProgressTest {
         assertTrue(dayClosed(listOf(task(3, TaskDay, true)), 3))
     }
 
+    @Test
+    fun checkedTaskStaysUntilTheStageEnds() {
+        val task = task(today.toEpochDay(), TaskDay, done = true)
+        assertEquals(TaskShift.Stay, taskShift(task, today.atTime(10, 0)))
+        assertEquals(TaskShift.Archive, taskShift(task, today.atTime(18, 0)))
+    }
+
+    @Test
+    fun openTaskMovesToSleepThenBacklogAtSeven() {
+        val task = task(today.toEpochDay(), TaskDay, done = false)
+        assertEquals(TaskShift.Stay, taskShift(task, today.atTime(17, 59)))
+        assertEquals(TaskShift.Move(TaskSleep), taskShift(task, today.atTime(18, 0)))
+        val sleep = task.copy(block = TaskSleep)
+        assertEquals(TaskShift.Stay, taskShift(sleep, today.plusDays(1).atTime(6, 30)))
+        assertEquals(TaskShift.Move(TaskBacklog), taskShift(sleep, today.plusDays(1).atTime(7, 0)))
+    }
+
+    @Test
+    fun missedEveningStillLeavesTheFirstStageBeforeSeven() {
+        val task = task(today.toEpochDay(), TaskDay, done = false)
+        assertEquals(TaskShift.Move(TaskSleep), taskShift(task, today.plusDays(1).atTime(6, 0)))
+    }
+
+    @Test
+    fun doneSleepTaskIsKeptAtSeven() {
+        val task = task(today.toEpochDay(), TaskSleep, done = true)
+        assertEquals(TaskShift.Archive, taskShift(task, today.plusDays(1).atTime(7, 0)))
+    }
+
+    @Test
+    fun finishingStageMovesOpenTasksAndKeepsDoneOnes() {
+        val close = StageClose(today.toEpochDay(), TaskDay, TaskSleep)
+        val morning = today.atTime(10, 0)
+        assertEquals(TaskShift.Move(TaskSleep), taskShift(task(today.toEpochDay(), TaskDay, false), morning, close))
+        assertEquals(TaskShift.Archive, taskShift(task(today.toEpochDay(), TaskDay, true), morning, close))
+        val end = StageClose(today.toEpochDay(), TaskSleep, TaskBacklog)
+        assertEquals(TaskShift.Move(TaskBacklog), taskShift(task(today.toEpochDay(), TaskSleep, false), today.atTime(22, 0), end))
+    }
+
+    @Test
+    fun backlogTomorrowAndDeletedStayPut() {
+        val later = today.plusDays(2).atTime(12, 0)
+        assertEquals(TaskShift.Stay, taskShift(task(today.toEpochDay(), TaskBacklog, false), later))
+        assertEquals(TaskShift.Stay, taskShift(task(today.plusDays(1).toEpochDay(), TaskDay, false), today.atTime(19, 0)))
+        assertEquals(TaskShift.Stay, taskShift(task(today.toEpochDay(), TaskDay, false).copy(state = TaskDeleted), later))
+        assertEquals(TaskShift.Stay, taskShift(task(today.toEpochDay(), TaskDay, true).copy(state = TaskKept), later))
+    }
+
+    @Test
+    fun uncheckedRoutineLogsNothing() {
+        val reading = RitualItem(1, "книга", workout = WorkoutKind.Reading.key, amount = 12)
+        assertTrue(routinePlans(listOf(reading), checked = false, bodyKg = 80.0).isEmpty())
+        val logged = routinePlans(listOf(reading), checked = true, bodyKg = 80.0)
+        assertEquals(1, logged.size)
+        assertTrue(logged.first().second.kcal > 0)
+        assertEquals(12, logged.first().second.amount)
+    }
+
+    @Test
+    fun stageDayLastsUntilSeven() {
+        assertEquals(today, stageDay(today.atTime(18, 0)))
+        assertEquals(today, stageDay(today.plusDays(1).atTime(0, 30)))
+        assertEquals(today, stageDay(today.plusDays(1).atTime(6, 59)))
+        assertEquals(today.plusDays(1), stageDay(today.plusDays(1).atTime(7, 0)))
+        val booked = task(today.plusDays(1).toEpochDay(), TaskSleep, done = false)
+        assertEquals(TaskShift.Stay, taskShift(booked, today.plusDays(1).atTime(0, 30)))
+    }
+
+    @Test
+    fun carriedOpenTaskKeepsTheDayOpen() {
+        val entries = listOf(
+            task(today.toEpochDay(), TaskDay, true).copy(state = TaskKept),
+            task(today.toEpochDay(), TaskSleep, false).copy(origin = TaskDay)
+        )
+        assertFalse(dayClosed(entries, today.toEpochDay()))
+    }
+
+    @Test
+    fun deletedTaskDoesNotKeepTheDayOpen() {
+        val entries = listOf(
+            task(today.toEpochDay(), TaskDay, true),
+            task(today.toEpochDay(), TaskDay, false).copy(state = TaskDeleted)
+        )
+        assertTrue(dayClosed(entries, today.toEpochDay()))
+    }
+
     private fun task(day: Long, block: Int, done: Boolean) = CalendarEntry(
         day = day,
         text = "дело",
         color = 0,
         notify = false,
         block = block,
+        origin = block,
         done = done
     )
 }

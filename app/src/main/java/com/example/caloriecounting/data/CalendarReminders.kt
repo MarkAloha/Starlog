@@ -19,6 +19,7 @@ import java.time.ZoneId
 
 private const val ChannelId = "diary"
 private const val ExtraId = "entry_id"
+private const val TomorrowFirstId = 1_820_000_021
 
 object CalendarReminders {
     fun ensureChannel(context: Context) {
@@ -77,6 +78,38 @@ object CalendarReminders {
             .setContentIntent(open)
             .build()
         NotificationManagerCompat.from(context).notify(entry.id.toInt(), notification)
+    }
+
+    fun showTomorrowFirst(context: Context, tasks: List<CalendarEntry>) {
+        val names = tasks.map { it.text.trim() }.filter { it.isNotEmpty() }
+        if (names.isEmpty()) return
+        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        ensureChannel(context)
+        val text = "Завтра есть запись на первый этап: " + names.joinToString(", ")
+        val open = PendingIntent.getActivity(
+            context,
+            TomorrowFirstId,
+            Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, ChannelId)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Первый этап")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setContentIntent(open)
+            .build()
+        NotificationManagerCompat.from(context).notify(TomorrowFirstId, notification)
+    }
+
+    fun cancelTomorrowFirst(context: Context) {
+        NotificationManagerCompat.from(context).cancel(TomorrowFirstId)
     }
 
     private fun pending(context: Context, id: Long): PendingIntent {

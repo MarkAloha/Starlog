@@ -12,15 +12,27 @@ import com.example.caloriecounting.data.CalendarDao
 import com.example.caloriecounting.data.CalendarEntry
 import com.example.caloriecounting.data.CalendarReminders
 import com.example.caloriecounting.data.DayPlan
+import com.example.caloriecounting.data.EveningHour
 import com.example.caloriecounting.data.DaySession
 import com.example.caloriecounting.data.DayWidget
 import com.example.caloriecounting.data.PhaseDay
+import com.example.caloriecounting.data.PhaseHold
 import com.example.caloriecounting.data.PhaseSleep
 import com.example.caloriecounting.data.PhaseStart
 import com.example.caloriecounting.data.MorningPlan
 import com.example.caloriecounting.data.RitualItem
+import com.example.caloriecounting.data.StageClose
+import com.example.caloriecounting.data.TaskBacklog
 import com.example.caloriecounting.data.TaskDay
+import com.example.caloriecounting.data.TaskDeleted
+import com.example.caloriecounting.data.TaskKept
+import com.example.caloriecounting.data.TaskLive
 import com.example.caloriecounting.data.TaskSleep
+import com.example.caloriecounting.data.TaskShift
+import com.example.caloriecounting.data.earnsRedStar
+import com.example.caloriecounting.data.stageWasGreen
+import com.example.caloriecounting.data.stageDay
+import com.example.caloriecounting.data.taskShift
 import com.example.caloriecounting.data.CalorieDatabase
 import com.example.caloriecounting.data.DayDraft
 import com.example.caloriecounting.data.DiaryColorCount
@@ -45,6 +57,7 @@ import com.example.caloriecounting.data.diaryWriteMutex
 import com.example.caloriecounting.ui.theme.ThemeDark
 import com.example.caloriecounting.ui.theme.ThemeLight
 import com.example.caloriecounting.ui.theme.ThemeSystem
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +68,8 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneId
+
+private enum class StageEdge { None, First, Second, Skip }
 
 class DiaryViewModel(
     private val dao: EntryDao,
@@ -104,6 +119,13 @@ class DiaryViewModel(
     val morning = morningState.asStateFlow()
     private val sessionState = MutableStateFlow(DayPlan.readSession(prefs))
     val session = sessionState.asStateFlow()
+    private val reportState = MutableStateFlow(readReport(prefs))
+    val dayReport = reportState.asStateFlow()
+    private val redStarState = MutableStateFlow(readRedStars(prefs))
+    val redStars = redStarState.asStateFlow()
+    private val taskRoll = Mutex()
+    private val routineLock = Mutex()
+    @Volatile private var lastRollKey: String? = null
     private val lookState = MutableStateFlow(DayPlan.readColorful(prefs))
     val colorful = lookState.asStateFlow()
 
@@ -116,6 +138,10 @@ class DiaryViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             calendarDao.notifying().forEach { CalendarReminders.schedule(appContext, it) }
             DayPlan.schedule(appContext)
+            val now = LocalDateTime.now()
+            catchStage(now)
+            rollTasks(now)
+            lastRollKey = rollKey(now)
             DayWidget.refresh(appContext)
         }
         viewModelScope.launch(Dispatchers.IO) {
@@ -136,7 +162,7 @@ class DiaryViewModel(
                 )
             }.filter { it.text.isNotEmpty() }
             val keep = clean.map { it.id }.filter { it > 0L }.toSet()
-            existing.filter { it.id !in keep }.forEach { entry ->
+            existing.filter { it.state == TaskLive && it.id !in keep }.forEach { entry ->
                 calendarDao.deleteById(entry.id)
                 CalendarReminders.cancel(appContext, entry.id)
             }
@@ -144,7 +170,7 @@ class DiaryViewModel(
                 val minute = draft.minute.coerceIn(0, 1439)
                 val block = if (draft.block == TaskSleep) TaskSleep else TaskDay
                 val id = if (draft.id > 0L && existing.any { it.id == draft.id }) {
-                    calendarDao.update(draft.id, draft.text, draft.color, draft.notify, minute, block, draft.done)
+                    calendarDao.update(draft.id, draft.text, draft.color, draft.notify, minute, block, draft.done, draft.detail)
                     draft.id
                 } else {
                     calendarDao.insert(
@@ -155,7 +181,9 @@ class DiaryViewModel(
                             notify = draft.notify,
                             minute = minute,
                             block = block,
-                            done = draft.done
+                            origin = block,
+                            done = draft.done,
+                            detail = draft.detail
                         )
                     )
                 }
@@ -167,16 +195,18 @@ class DiaryViewModel(
                     notify = draft.notify,
                     minute = minute,
                     block = block,
-                    done = draft.done
+                    done = draft.done,
+                    detail = draft.detail
                 )
                 if (draft.notify) CalendarReminders.schedule(appContext, stored)
                 else CalendarReminders.cancel(appContext, id)
             }
+            remindTomorrowFirstStage()
             DayWidget.refresh(appContext)
         }
     }
 
-    fun addTask(day: LocalDate, block: Int, text: String) {
+    fun addTask(day: LocalDate, block: Int, text: String, detail: String = "") {
         val clean = text.trim().take(400)
         if (clean.isEmpty()) return
         val slot = if (block == TaskSleep) TaskSleep else TaskDay
@@ -187,17 +217,50 @@ class DiaryViewModel(
                     text = clean,
                     color = 0,
                     notify = false,
-                    block = slot
+                    block = slot,
+                    origin = slot,
+                    detail = detail.trim().take(400)
                 )
             )
+            remindTomorrowFirstStage()
             DayWidget.refresh(appContext)
         }
+    }
+
+    private suspend fun remindTomorrowFirstStage() {
+        val now = LocalDateTime.now()
+        if (now.hour < EveningHour) return
+        val tomorrow = LocalDate.now().plusDays(1).toEpochDay()
+        val tasks = calendarDao.forDay(tomorrow).filter { it.block == TaskDay && it.state == TaskLive }
+        if (tasks.isEmpty()) CalendarReminders.cancelTomorrowFirst(appContext)
+        else CalendarReminders.showTomorrowFirst(appContext, tasks)
+    }
+
+    fun toggleRoutine() {
+        val today = stageDay(LocalDateTime.now()).toEpochDay()
+        val current = morningState.value
+        val next = current.copy(routineDoneDay = if (current.routineDoneDay == today) Long.MIN_VALUE else today)
+        morningState.value = next
+        DayPlan.write(prefs, next)
     }
 
     fun toggleTask(id: Long, done: Boolean) {
         if (id <= 0L) return
         viewModelScope.launch(Dispatchers.IO) {
-            calendarDao.setDone(id, done)
+            calendarDao.setDone(id, done, if (done) System.currentTimeMillis() else 0L, TaskLive)
+            DayWidget.refresh(appContext)
+        }
+    }
+
+    fun placeTask(id: Long, day: LocalDate, block: Int) {
+        if (id <= 0L) return
+        val slot = if (block == TaskSleep) TaskSleep else TaskDay
+        viewModelScope.launch(Dispatchers.IO) {
+            val current = calendarDao.byId(id) ?: return@launch
+            val target = day.toEpochDay()
+            val postponed = if (current.day != target) current.day else current.postponed
+            calendarDao.place(id, target, slot, postponed)
+            remindTomorrowFirstStage()
             DayWidget.refresh(appContext)
         }
     }
@@ -213,23 +276,195 @@ class DiaryViewModel(
     }
 
     fun syncDay(now: LocalDateTime) {
-        val next = DayPlan.advance(sessionState.value, now)
-        if (next == sessionState.value) return
-        sessionState.value = next
-        DayPlan.writeSession(prefs, next)
+        val edge = catchStage(now)
+        val key = rollKey(now)
+        val roll = key != lastRollKey
+        if (roll) lastRollKey = key
+        if (!roll && edge == StageEdge.None) return
+        val ended = stageDay(now).minusDays(1).toEpochDay()
+        val today = stageDay(now).toEpochDay()
+        viewModelScope.launch(Dispatchers.IO) {
+            when (edge) {
+                StageEdge.First -> noteFirstStage(today)
+                StageEdge.Second -> noteSecondStage(ended)
+                StageEdge.Skip -> {
+                    noteFirstStage(ended)
+                    noteSecondStage(ended)
+                }
+                StageEdge.None -> Unit
+            }
+            if (roll) rollTasks(now)
+        }
+    }
+
+    private fun catchStage(now: LocalDateTime): StageEdge {
+        val before = sessionState.value
+        val after = DayPlan.advance(before, now)
+        if (after != before) {
+            sessionState.value = after
+            DayPlan.writeSession(prefs, after)
+        }
+        val day = stageDay(now)
+        val due = when {
+            before.phase == PhaseDay && after.phase == PhaseSleep -> day
+            before.phase != PhaseStart && after.phase == PhaseStart -> {
+                if (before.phase == PhaseSleep) offerReport(day.minusDays(1).toEpochDay())
+                day.minusDays(1)
+            }
+            after.phase == PhaseSleep && morningState.value.routineAppliedDay != day.toEpochDay() -> day
+            else -> null
+        }
+        if (due != null) viewModelScope.launch(Dispatchers.IO) { applyRoutine(due) }
+        return when {
+            before.phase == PhaseDay && after.phase == PhaseSleep -> StageEdge.First
+            before.phase == PhaseSleep && after.phase == PhaseStart -> StageEdge.Second
+            before.phase == PhaseDay && after.phase == PhaseStart -> StageEdge.Skip
+            else -> StageEdge.None
+        }
     }
 
     fun beginDay() {
-        saveSession(DaySession(PhaseDay, System.currentTimeMillis()))
+        val now = LocalDateTime.now()
+        val phase = if (now.hour >= EveningHour) PhaseSleep else PhaseDay
+        saveSession(DaySession(phase, System.currentTimeMillis()))
         startMorning()
     }
 
     fun finishDayStage() {
+        val now = LocalDateTime.now()
         saveSession(DaySession(PhaseSleep, System.currentTimeMillis()))
+        val day = stageDay(now).toEpochDay()
+        viewModelScope.launch(Dispatchers.IO) {
+            noteFirstStage(day)
+            applyRoutine(stageDay(now))
+            rollTasks(now, StageClose(day, TaskDay, TaskSleep))
+        }
+    }
+
+    private suspend fun applyRoutine(day: LocalDate) {
+        routineLock.withLock {
+            val plan = morningState.value
+            if (plan.routineAppliedDay == day.toEpochDay()) return
+            val checked = plan.routineDoneDay == day.toEpochDay()
+            val marked = plan.copy(routineAppliedDay = day.toEpochDay())
+            morningState.value = marked
+            DayPlan.write(prefs, marked)
+            if (!checked) return
+            val tenths = weighInsDao.latest()?.tenths ?: startWeightState.value
+            val kg = tenths / 10.0
+            val zone = ZoneId.systemDefault()
+            val moment = if (day == LocalDate.now()) LocalDateTime.now() else day.atTime(12, 0)
+            val at = moment.atZone(zone).toInstant().toEpochMilli()
+            routinePlans(plan.items, true, kg).forEach { (item, built) ->
+                workoutsDao.insert(
+                    Workout(
+                        kind = item.workout,
+                        minutes = built.minutes,
+                        kcal = built.kcal,
+                        amount = built.amount,
+                        sets = built.sets,
+                        doneAt = at,
+                        details = "ritual:${item.id}"
+                    )
+                )
+            }
+            DayWidget.refresh(appContext)
+        }
     }
 
     fun finishSecondStage() {
-        saveSession(DaySession(PhaseStart, 0L))
+        val now = LocalDateTime.now()
+        val day = stageDay(now)
+        offerReport(day.toEpochDay())
+        saveSession(DaySession(PhaseHold, System.currentTimeMillis()))
+        viewModelScope.launch(Dispatchers.IO) {
+            noteSecondStage(day.toEpochDay())
+            rollTasks(now, StageClose(day.toEpochDay(), TaskSleep, TaskBacklog))
+        }
+    }
+
+    fun restartDay() {
+        val now = LocalDateTime.now()
+        val day = stageDay(now)
+        viewModelScope.launch(Dispatchers.IO) {
+            noteSecondStage(day.toEpochDay())
+            rollTasks(now, StageClose(day.toEpochDay(), TaskSleep, TaskBacklog))
+        }
+        val reset = morningState.value.copy(startedDay = Long.MIN_VALUE, startedAt = 0L)
+        morningState.value = reset
+        DayPlan.write(prefs, reset)
+        saveSession(DaySession(PhaseDay, System.currentTimeMillis()))
+        startMorning()
+    }
+
+    private suspend fun noteFirstStage(day: Long) {
+        if (prefs.getLong(ClosedKey, Long.MIN_VALUE) == day) return
+        val tasks = calendarDao.forDay(day).filter { it.block == TaskDay && it.state == TaskLive }
+        prefs.edit()
+            .putLong(MarkDayKey, day)
+            .putBoolean(MarkFirstHadKey, tasks.isNotEmpty())
+            .putBoolean(MarkFirstGreenKey, stageWasGreen(tasks))
+            .putBoolean(MarkRoutineKey, morningState.value.routineDoneDay == day)
+            .commit()
+    }
+
+    private suspend fun noteSecondStage(day: Long) {
+        if (prefs.getLong(ClosedKey, Long.MIN_VALUE) == day) return
+        prefs.edit().putLong(ClosedKey, day).commit()
+        val rows = calendarDao.forDay(day)
+        val second = rows.filter { it.block == TaskSleep && it.state == TaskLive }
+        val marked = prefs.getLong(MarkDayKey, Long.MIN_VALUE) == day
+        val firstHad = marked && prefs.getBoolean(MarkFirstHadKey, false)
+        val firstGreen = marked && prefs.getBoolean(MarkFirstGreenKey, false)
+        val routine = if (marked) prefs.getBoolean(MarkRoutineKey, false) else morningState.value.routineDoneDay == day
+        val anyDone = rows.any { it.state != TaskDeleted && it.done }
+        if (earnsRedStar(firstHad, firstGreen, second.isNotEmpty(), stageWasGreen(second), routine, anyDone)) {
+            val next = redStarState.value + day
+            redStarState.value = next
+            prefs.edit().putString(RedStarsKey, next.joinToString(",")).apply()
+        }
+    }
+
+    fun dismissDayReport() {
+        val day = reportState.value ?: return
+        reportState.value = null
+        prefs.edit().remove(ReportPendingKey).putLong(ReportSeenKey, day).apply()
+    }
+
+    private fun offerReport(day: Long) {
+        if (prefs.getLong(ReportSeenKey, Long.MIN_VALUE) == day) return
+        reportState.value = day
+        prefs.edit().putLong(ReportPendingKey, day).apply()
+    }
+
+    private suspend fun rollTasks(now: LocalDateTime, close: StageClose? = null) {
+        taskRoll.withLock {
+            val entries = calendarDao.all()
+            var changed = false
+            entries.forEach { task ->
+                when (val shift = taskShift(task, now, close)) {
+                    TaskShift.Stay -> Unit
+                    TaskShift.Archive -> {
+                        calendarDao.setState(task.id, TaskKept)
+                        CalendarReminders.cancel(appContext, task.id)
+                        changed = true
+                    }
+                    is TaskShift.Move -> if (shift.block != task.block) {
+                        val notify = shift.block != TaskBacklog && task.notify
+                        calendarDao.moveBlock(task.id, shift.block, notify)
+                        if (!notify) CalendarReminders.cancel(appContext, task.id)
+                        changed = true
+                    }
+                }
+            }
+            if (changed) DayWidget.refresh(appContext)
+        }
+    }
+
+    private fun rollKey(now: LocalDateTime): String {
+        val cycle = stageDay(now)
+        val evening = now.toLocalDate() > cycle || !now.isBefore(cycle.atTime(EveningHour, 0))
+        return "$cycle-${if (evening) "evening" else "day"}"
     }
 
     fun toggleLook() {
@@ -238,10 +473,43 @@ class DiaryViewModel(
         DayPlan.writeColorful(prefs, next)
     }
 
+    fun commentTask(id: Long, comment: String) {
+        if (id <= 0L) return
+        val notes = comment.trim().take(400)
+        viewModelScope.launch(Dispatchers.IO) {
+            calendarDao.setComment(id, notes)
+        }
+    }
+
+    fun updateTask(task: CalendarEntry, text: String, detail: String) {
+        val clean = text.trim().take(400)
+        if (task.id <= 0L || clean.isEmpty()) return
+        val notes = detail.trim().take(400)
+        viewModelScope.launch(Dispatchers.IO) {
+            calendarDao.update(
+                task.id,
+                clean,
+                task.color,
+                task.notify,
+                task.minute,
+                task.block,
+                task.done,
+                notes
+            )
+            if (task.notify) {
+                CalendarReminders.schedule(
+                    appContext,
+                    task.copy(text = clean, detail = notes)
+                )
+            }
+            DayWidget.refresh(appContext)
+        }
+    }
+
     fun deleteTask(id: Long) {
         if (id <= 0L) return
         viewModelScope.launch(Dispatchers.IO) {
-            calendarDao.deleteById(id)
+            calendarDao.moveBlock(id, TaskBacklog, false)
             CalendarReminders.cancel(appContext, id)
             DayWidget.refresh(appContext)
         }
@@ -272,11 +540,12 @@ class DiaryViewModel(
         val saved = items.mapNotNull { item ->
             val text = item.text.trim().take(200)
             if (text.isEmpty()) return@mapNotNull null
-            if (item.id > 0L) item.copy(text = text) else {
-                val id = nextId
+            val id = if (item.id > 0L) item.id else {
+                val fresh = nextId
                 nextId += 1
-                RitualItem(id, text)
+                fresh
             }
+            item.copy(id = id, text = text, detail = item.detail.trim().take(400))
         }
         val ids = saved.map { it.id }.toSet()
         val next = current.copy(
@@ -691,6 +960,23 @@ class DiaryViewModel(
         private const val FoodBaseKey = "foodbase_key"
         private const val GeminiKey = "gemini_key"
         private const val ThemeKey = "theme_mode"
+        private const val ReportPendingKey = "day_report_pending"
+        private const val ReportSeenKey = "day_report_seen"
+        private const val MarkDayKey = "stage_mark_day"
+        private const val MarkFirstHadKey = "stage_mark_first_had"
+        private const val MarkFirstGreenKey = "stage_mark_first_green"
+        private const val MarkRoutineKey = "stage_mark_routine"
+        private const val ClosedKey = "stage_closed_day"
+        private const val RedStarsKey = "red_star_days"
+
+        private fun readRedStars(prefs: SharedPreferences): Set<Long> =
+            prefs.getString(RedStarsKey, null).orEmpty().split(',').mapNotNull { it.toLongOrNull() }.toSet()
+
+        private fun readReport(prefs: SharedPreferences): Long? {
+            val day = prefs.getLong(ReportPendingKey, Long.MIN_VALUE)
+            if (day == Long.MIN_VALUE || day == prefs.getLong(ReportSeenKey, Long.MIN_VALUE)) return null
+            return day
+        }
         private const val StarEllipticalKey = "star_elliptical"
         private const val StarPagesKey = "star_pages"
         private const val StarPushupsKey = "star_pushups"

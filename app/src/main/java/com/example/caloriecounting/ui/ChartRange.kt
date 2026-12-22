@@ -11,6 +11,8 @@ sealed interface ChartRange {
     data object Last30 : ChartRange
     data object LastQuarter : ChartRange
     data object LastHalfYear : ChartRange
+    data object LastYear : ChartRange
+    data object AllTime : ChartRange
     data class Months(val months: Set<YearMonth>) : ChartRange
 }
 
@@ -19,6 +21,8 @@ fun ChartRange.label(): String = when (this) {
     ChartRange.Last30 -> "30 дней"
     ChartRange.LastQuarter -> "Квартал"
     ChartRange.LastHalfYear -> "Полгода"
+    ChartRange.LastYear -> "Год"
+    ChartRange.AllTime -> "Всё время"
     is ChartRange.Months -> when (months.size) {
         0 -> "Период"
         1 -> months.first().standaloneName()
@@ -28,21 +32,23 @@ fun ChartRange.label(): String = when (this) {
     }
 }
 
-fun rangeDates(range: ChartRange, today: LocalDate): List<LocalDate> {
+fun rangeDates(range: ChartRange, today: LocalDate, earliest: LocalDate = today): List<LocalDate> {
     val end = today.minusDays(1)
     return when (range) {
         ChartRange.Last7 -> datesEnding(end, 7)
         ChartRange.Last30 -> datesEnding(end, 30)
         ChartRange.LastQuarter -> datesEnding(end, 90)
         ChartRange.LastHalfYear -> datesBetween(end.minusMonths(6), end)
+        ChartRange.LastYear -> datesEnding(end, 365)
+        ChartRange.AllTime -> if (earliest.isBefore(today)) datesBetween(earliest, end) else emptyList()
         is ChartRange.Months -> range.months.sorted()
             .flatMap { it.dates() }
             .filter { it.isBefore(today) }
     }
 }
 
-fun shownDates(range: ChartRange, today: LocalDate): List<LocalDate> {
-    val counted = rangeDates(range, today)
+fun shownDates(range: ChartRange, today: LocalDate, earliest: LocalDate = today): List<LocalDate> {
+    val counted = rangeDates(range, today, earliest)
     val showToday = when (range) {
         is ChartRange.Months -> YearMonth.from(today) in range.months
         else -> true
@@ -53,7 +59,8 @@ fun shownDates(range: ChartRange, today: LocalDate): List<LocalDate> {
 
 fun chartDays(range: ChartRange, today: LocalDate, entries: List<FoodEntry>): List<DayTotal> {
     val totals = entries.groupBy { it.eatenOn() }.mapValues { (_, day) -> day.sumOf { it.kcal } }
-    return shownDates(range, today).map { date -> DayTotal(date, totals[date] ?: 0) }
+    val earliest = entries.minOfOrNull { it.eatenOn() } ?: today
+    return shownDates(range, today, earliest).map { date -> DayTotal(date, totals[date] ?: 0) }
 }
 
 data class SportSlice(
@@ -71,7 +78,8 @@ data class SportDay(val date: LocalDate, val slices: List<SportSlice>) {
 
 fun sportDays(range: ChartRange, today: LocalDate, workouts: List<Workout>): List<SportDay> {
     val byDate = workouts.groupBy { it.doneOn() }
-    return shownDates(range, today).map { date ->
+    val earliest = workouts.minOfOrNull { it.doneOn() } ?: today
+    return shownDates(range, today, earliest).map { date ->
         val slices = byDate[date].orEmpty()
             .groupBy { if (it.isCustom()) it.displayTitle() else it.kind }
             .map { (_, items) ->
@@ -126,17 +134,59 @@ fun earnedStar(
     return minutes >= rules.ellipticalMinutes && pages >= rules.pages && pushups >= rules.pushups
 }
 
+private class DayScore(
+    var minutes: Int = 0,
+    var pages: Int = 0,
+    var pushups: Int = 0
+)
+
 fun starDates(
     entries: List<FoodEntry>,
     workouts: List<Workout>,
     history: List<GoalMark>,
     rules: StarRules,
     goal: Int
-): Set<LocalDate> = workouts
-    .map { it.doneOn() }
-    .distinct()
-    .filter { date -> earnedStar(date, entries, workouts, limitOn(date, history, goal), rules) }
-    .toSet()
+): Set<LocalDate> {
+    val food = HashMap<LocalDate, Int>(entries.size)
+    for (entry in entries) {
+        val day = entry.eatenOn()
+        food[day] = (food[day] ?: 0) + entry.kcal
+    }
+    val score = HashMap<LocalDate, DayScore>()
+    for (workout in workouts) {
+        if (workout.isCustom()) continue
+        val bucket = score.getOrPut(workout.doneOn()) { DayScore() }
+        when (workout.kindOf()) {
+            WorkoutKind.Elliptical, WorkoutKind.Walk -> bucket.minutes += workout.minutes.coerceAtLeast(0)
+            WorkoutKind.Reading -> bucket.pages += workout.amount.coerceAtLeast(0)
+            WorkoutKind.Pushups -> bucket.pushups += workout.amount.coerceAtLeast(0)
+            else -> Unit
+        }
+    }
+    if (score.isEmpty()) return emptySet()
+    val marks = history.withIndex().sortedWith(compareBy({ it.value.day }, { it.index }))
+    var cursor = 0
+    var limit = goal
+    val stars = HashSet<LocalDate>()
+    for (date in score.keys.sorted()) {
+        val epoch = date.toEpochDay()
+        while (cursor < marks.size && marks[cursor].value.day <= epoch) {
+            if (cursor == 0 || marks[cursor - 1].value.day != marks[cursor].value.day) {
+                limit = marks[cursor].value.kcal
+            }
+            cursor++
+        }
+        val bucket = score.getValue(date)
+        if ((food[date] ?: 0) <= limit &&
+            bucket.minutes >= rules.ellipticalMinutes &&
+            bucket.pages >= rules.pages &&
+            bucket.pushups >= rules.pushups
+        ) {
+            stars.add(date)
+        }
+    }
+    return stars
+}
 
 fun chartSpan(days: List<DayTotal>): String {
     val start = days.firstOrNull()?.date ?: return ""

@@ -74,7 +74,7 @@ object DayWidget {
                 started = started,
                 ritualDone = ritualDone,
                 todayClosed = dayClosed(entries, epoch),
-                tomorrowReady = entries.any { it.day == tomorrow.toEpochDay() && it.block == TaskDay }
+                tomorrowReady = entries.any { it.day == tomorrow.toEpochDay() && it.block == TaskDay && it.state == TaskLive }
             )
         )
         recentMarks(entries, today).forEachIndexed { index, mark ->

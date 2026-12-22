@@ -1,13 +1,16 @@
 package com.example.caloriecounting.ui
 
 import android.view.HapticFeedbackConstants
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,13 +23,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,110 +35,184 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.caloriecounting.data.CalendarEntry
+import com.example.caloriecounting.data.EveningHour
 import com.example.caloriecounting.data.MorningPlan
 import com.example.caloriecounting.data.PhaseDay
+import com.example.caloriecounting.data.PhaseHold
 import com.example.caloriecounting.data.PhaseSleep
 import com.example.caloriecounting.data.RitualItem
 import com.example.caloriecounting.data.TaskDay
+import com.example.caloriecounting.data.TaskDeleted
+import com.example.caloriecounting.data.TaskKept
+import com.example.caloriecounting.data.TaskLive
 import com.example.caloriecounting.data.TaskSleep
+import com.example.caloriecounting.data.formatRemaining
+import com.example.caloriecounting.data.stageDay
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlinx.coroutines.delay
 
 private val Magenta = Color(0xFFEE3A92)
 private val MagentaLip = Color(0xFFC21862)
-private val MagentaWash = Color(0xFFF8D0E4)
-private val Green = Color(0xFF58CC02)
-private val GreenLip = Color(0xFF46A302)
-private val BlueCard = Color(0xFF1CB0F6)
-private val OrangeCard = Color(0xFFFF9600)
-private val PurpleCard = Color(0xFFCE82FF)
-private val Cream = Color(0xFFFFF6EA)
-private val CardInk = Color(0xFF1C1B19)
-private val MutedInk = Color(0xFF756E66)
+private val Black = Color(0xFF000000)
+private val ButtonFace = Color(0xFF2A2A2A)
+private val BlockWall = 8.dp
+private val BlockPress = 6.dp
+private val FaceShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+private val WallShape = RoundedCornerShape(
+    topStart = 18.dp,
+    topEnd = 18.dp,
+    bottomStart = BlockWall,
+    bottomEnd = BlockWall
+)
+private val Ink = Color(0xFFF4F4F4)
+private val Muted = Color(0xFFA0A0A0)
+private val DeleteRed = Color(0xFFFF3B30)
+private val DoneGreen = Color(0xFF61FF05)
+private val Silver = Color(0xFFC8CCD0)
+private val ArrowGray = Color(0xFF6A6A6A)
 private val LipHeight = 22.dp
-private val taskColors = listOf(BlueCard, OrangeCard, PurpleCard, Green)
 
 @Composable
 fun DayScreen(
     entries: List<CalendarEntry>,
     morning: MorningPlan,
     phase: String,
-    colorful: Boolean,
     onStart: () -> Unit,
     onFinishDay: () -> Unit,
     onFinishSecond: () -> Unit,
+    onRestartDay: () -> Unit = {},
     onSync: (LocalDateTime) -> Unit,
-    onToggleLook: () -> Unit,
+    onToggleRoutine: () -> Unit,
     onSaveMorning: (List<RitualItem>, Int, Int) -> Unit,
-    onAddTask: (LocalDate, Int, String) -> Unit,
+    onAddTask: (LocalDate, Int, String, String) -> Unit,
+    onPlaceTask: (Long, LocalDate, Int) -> Unit,
     onToggleTask: (Long, Boolean) -> Unit,
+    onUpdateTask: (CalendarEntry, String, String) -> Unit,
+    onCommentTask: (Long, String) -> Unit,
+    reportDay: LocalDate? = null,
+    onDismissReport: () -> Unit = {},
     onDeleteTask: (Long) -> Unit,
+    bodyKg: Double = 70.0,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     var routineOpen by remember { mutableStateOf(false) }
-    var sleepOpen by remember { mutableStateOf(false) }
     var planOpen by remember { mutableStateOf(false) }
+    var tomorrowBlock by remember { mutableStateOf<Int?>(null) }
+    var adding by remember { mutableStateOf<((String, String) -> Unit)?>(null) }
+    var addingPlace by remember { mutableStateOf<Pair<LocalDate, Int>?>(null) }
+    var picking by remember { mutableStateOf(false) }
+    var reading by remember { mutableStateOf<CalendarEntry?>(null) }
+    var placedNow by remember { mutableStateOf<CalendarEntry?>(null) }
+    var commenting by remember { mutableStateOf<CalendarEntry?>(null) }
     LaunchedEffect(Unit) {
+        DayClick.load(context)
         while (true) {
             now = LocalDateTime.now()
             onSync(now)
             delay(1000)
         }
     }
-    val today = now.toLocalDate()
+    val today = stageDay(now)
     val tomorrow = today.plusDays(1)
-    val dayTasks = entries.filter { it.day == today.toEpochDay() && it.block == TaskDay }
-    val sleepTasks = entries.filter { it.day == today.toEpochDay() && it.block == TaskSleep }
-    val page = if (colorful) Cream else Color.White
+    LaunchedEffect(entries, placedNow?.id, placedNow?.day, placedNow?.block) {
+        val extra = placedNow ?: return@LaunchedEffect
+        if (entries.any { it.id == extra.id && it.day == extra.day && it.block == extra.block && it.state == TaskLive }) {
+            placedNow = null
+        }
+    }
+    fun listed(day: LocalDate, block: Int): List<CalendarEntry> {
+        val tasks = entries.filter { it.day == day.toEpochDay() && it.block == block && it.state == TaskLive }
+        val extra = placedNow ?: return tasks
+        if (extra.day != day.toEpochDay() || extra.block != block) return tasks
+        if (tasks.any { it.id == extra.id }) return tasks
+        return tasks + extra
+    }
+    Box(modifier) {
+    val dayTasks = listed(today, TaskDay)
+    val sleepTasks = listed(today, TaskSleep)
+    val routineDone = morning.routineDoneDay == today.toEpochDay()
+    fun openTask(task: CalendarEntry) {
+        reading = task
+    }
     when (phase) {
-        PhaseSleep -> SleepStage(
-            colorful = colorful,
-            page = page,
-            onFinish = onFinishSecond,
-            onSleep = { sleepOpen = true },
-            onPlan = { planOpen = true },
-            onToggleLook = onToggleLook,
-            modifier = modifier
-        )
-        PhaseDay -> DayStage(
+        PhaseSleep -> StagePage(
+            action = "Завершить",
             date = today.monthDayLabel(),
-            tasks = dayTasks,
-            colorful = colorful,
-            page = page,
-            onFinish = onFinishDay,
-            onRoutine = { routineOpen = true },
+            timer = stageRemaining(now, 7),
+            stage = "2 этап",
+            onAction = onFinishSecond,
+            onRestart = onRestartDay,
+            tasks = sleepTasks,
             onToggle = onToggleTask,
-            onAdd = { onAddTask(today, TaskDay, it) },
-            onToggleLook = onToggleLook,
-            modifier = modifier
+            onOpen = { openTask(it) },
+            onAdd = {
+                adding = { title, detail -> onAddTask(today, TaskSleep, title, detail) }
+                addingPlace = today to TaskSleep
+            },
+            plan = { planOpen = true },
+            modifier = Modifier.fillMaxSize()
         )
-        else -> StartDayButton(
-            colorful = colorful,
-            onStart = onStart,
-            onToggleLook = onToggleLook,
-            modifier = modifier
+        PhaseDay -> StagePage(
+            action = "Завершить",
+            date = today.monthDayLabel(),
+            timer = stageRemaining(now, EveningHour),
+            stage = "1 этап",
+            onAction = onFinishDay,
+            routineDone = routineDone,
+            onRoutineCheck = onToggleRoutine,
+            onRoutine = { routineOpen = true },
+            tasks = dayTasks,
+            onToggle = onToggleTask,
+            onOpen = { openTask(it) },
+            onAdd = {
+                adding = { title, detail -> onAddTask(today, TaskDay, title, detail) }
+                addingPlace = today to TaskDay
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+        PhaseHold -> HoldPage(
+            timer = stageRemaining(now, 7),
+            onRestart = onRestartDay,
+            onAdd = {
+                adding = { title, detail -> onAddTask(tomorrow, TaskDay, title, detail) }
+                addingPlace = tomorrow to TaskDay
+            },
+            onPlan = { planOpen = true }
+        )
+        else -> StartDayButton(onStart = onStart, modifier = Modifier.fillMaxSize())
+    }
+    if (planOpen) {
+        PlanMenu(
+            day = tomorrow,
+            onDismiss = { planOpen = false },
+            onRoutine = { routineOpen = true },
+            onDay = { tomorrowBlock = TaskDay },
+            onSleep = { tomorrowBlock = TaskSleep }
         )
     }
     if (routineOpen) {
         RoutineSheet(
             morning = morning,
-            colorful = colorful,
+            bodyKg = bodyKg,
             onDismiss = { routineOpen = false },
             onSave = { items ->
                 onSaveMorning(items, morning.morningMinute, morning.timerMinutes)
@@ -145,302 +220,879 @@ fun DayScreen(
             }
         )
     }
-    if (sleepOpen) {
-        TaskSheet(
-            title = "Перед сном",
-            tasks = sleepTasks,
-            colorful = colorful,
-            accent = if (colorful) PurpleCard else MagentaWash,
-            onDismiss = { sleepOpen = false },
-            onToggle = onToggleTask,
-            onAdd = { onAddTask(today, TaskSleep, it) },
-            onDelete = onDeleteTask
-        )
-    }
-    if (planOpen) {
-        PlanSheet(
-            tomorrow = tomorrow,
-            entries = entries,
-            morning = morning,
-            colorful = colorful,
-            onDismiss = { planOpen = false },
-            onSaveMorning = { items ->
-                onSaveMorning(items, morning.morningMinute, morning.timerMinutes)
+    val block = tomorrowBlock
+    if (block != null) {
+        val planned = listed(tomorrow, block)
+        PlanTasksSheet(
+            title = if (block == TaskDay) "Первый этап" else "Второй этап",
+            tasks = planned,
+            onDismiss = { tomorrowBlock = null },
+            onAdd = {
+                adding = { title, detail -> onAddTask(tomorrow, block, title, detail) }
+                addingPlace = tomorrow to block
             },
-            onAddTask = onAddTask,
-            onDeleteTask = onDeleteTask
+            onToggle = onToggleTask,
+            onOpen = { openTask(it) }
         )
     }
+    adding?.let { save ->
+        NewTaskSheet(
+            onDismiss = {
+                adding = null
+                addingPlace = null
+                picking = false
+            },
+            onAdd = { title, detail ->
+                save(title, detail)
+                adding = null
+                addingPlace = null
+                picking = false
+            },
+            onBacklog = addingPlace?.let { { picking = true } }
+        )
+    }
+    val place = addingPlace
+    if (picking && place != null) {
+        AllTasksSheet(
+            tasks = entries,
+            onDismiss = {
+                picking = false
+                adding = null
+                addingPlace = null
+            },
+            currentDay = place.first.toEpochDay(),
+            currentBlock = place.second,
+            onPlace = { task ->
+                placedNow = task.copy(
+                    day = place.first.toEpochDay(),
+                    block = place.second,
+                    done = false,
+                    state = TaskLive
+                )
+                onPlaceTask(task.id, place.first, place.second)
+                picking = false
+                adding = null
+                addingPlace = null
+            },
+            onOpen = { openTask(it) }
+        )
+    }
+    reading?.let { task ->
+        TaskEditorSheet(
+            task = task,
+            onDismiss = { reading = null },
+            onSave = { title, detail ->
+                onUpdateTask(task, title, detail)
+                reading = null
+            },
+            onDelete = {
+                onDeleteTask(task.id)
+                reading = null
+            }
+        )
+    }
+    val shownReport = reportDay
+    if (shownReport != null) {
+        val epoch = shownReport.toEpochDay()
+        val reportTasks = entries
+            .filter { it.state != TaskDeleted && (it.day == epoch || it.postponed == epoch) }
+            .sortedWith(compareBy({ it.origin }, { it.id }))
+        DayReport(
+            day = shownReport,
+            tasks = reportTasks,
+            onTask = { commenting = it },
+            onClose = {
+                commenting = null
+                onDismissReport()
+            }
+        )
+    }
+    commenting?.let { task ->
+        CommentSheet(
+            task = task,
+            onDismiss = { commenting = null },
+            onSave = { comment ->
+                onCommentTask(task.id, comment)
+                commenting = null
+            }
+        )
+    }
+    }
+}
+
+private fun settled(tasks: List<CalendarEntry>): List<CalendarEntry> =
+    tasks.sortedWith(
+        compareBy<CalendarEntry> { it.done || it.state == TaskKept }
+            .thenByDescending { if (it.done || it.state == TaskKept) it.doneAt else 0L }
+            .thenBy { it.id }
+    )
+
+private fun stageRemaining(now: LocalDateTime, untilHour: Int): String {
+    var end = now.toLocalDate().atTime(untilHour, 0)
+    if (!end.isAfter(now)) end = end.plusDays(1)
+    return formatRemaining(Duration.between(now, end).toMillis())
 }
 
 @Composable
 private fun StartDayButton(
-    colorful: Boolean,
     onStart: () -> Unit,
-    onToggleLook: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val face = if (colorful) Green else Magenta
-    val lip = if (colorful) GreenLip else MagentaLip
     val view = LocalView.current
     var held by remember { mutableStateOf(false) }
-    val drop by animateDpAsState(
-        targetValue = if (held) LipHeight else 0.dp,
-        animationSpec = tween(durationMillis = 70),
-        label = "start-press"
-    )
-    Box(modifier.fillMaxSize().background(lip)) {
+    val drop by animateDpAsState(if (held) LipHeight else 0.dp, tween(70), label = "start-press")
+    Box(modifier.fillMaxSize().background(MagentaLip)) {
         Column(
             Modifier
                 .fillMaxSize()
                 .padding(bottom = LipHeight)
                 .offset(y = drop)
-                .background(face)
+                .background(Magenta)
         ) {
             Box(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .pointerInput(Unit) {
-                        detectTapGestures(
-                            onPress = {
-                                held = true
-                                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                                try {
-                                    DayClick.play()
-                                } catch (_: IllegalStateException) {
-                                }
-                                val releasedInside = tryAwaitRelease()
-                                held = false
-                                if (releasedInside) onStart()
+                        detectTapGestures(onPress = {
+                            held = true
+                            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                            try {
+                                DayClick.play()
+                            } catch (_: IllegalStateException) {
                             }
-                        )
+                            val inside = tryAwaitRelease()
+                            held = false
+                            if (inside) onStart()
+                        })
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "Начать день",
-                    color = Color.White,
-                    fontSize = 42.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.6).sp
-                )
-            }
-            TextButton(onClick = onToggleLook, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Text("Другой вид", color = Color.White.copy(alpha = 0.9f))
+                Text("Начать день", color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
 }
 
 @Composable
-private fun DayStage(
+private fun HoldPage(
+    timer: String,
+    onRestart: () -> Unit,
+    onAdd: () -> Unit,
+    onPlan: () -> Unit
+) {
+    Column(Modifier.fillMaxSize().background(Black)) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+            Box(
+                Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(ButtonFace)
+                    .clickable(onClick = onRestart),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("+", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text(timer, color = Ink, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+        }
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
+            PressButton("Добавить", sound = false, color = ButtonFace, lip = 4.dp, lipColor = Silver, onClick = onAdd)
+            Spacer(Modifier.height(12.dp))
+            PressButton("Запланировать", sound = false, color = ButtonFace, lip = 4.dp, onClick = onPlan)
+        }
+    }
+}
+
+@Composable
+private fun StagePage(
+    action: String,
     date: String,
+    timer: String,
+    stage: String,
+    onAction: () -> Unit,
     tasks: List<CalendarEntry>,
-    colorful: Boolean,
-    page: Color,
-    onFinish: () -> Unit,
-    onRoutine: () -> Unit,
     onToggle: (Long, Boolean) -> Unit,
-    onAdd: (String) -> Unit,
-    onToggleLook: () -> Unit,
-    modifier: Modifier = Modifier
+    onOpen: (CalendarEntry) -> Unit,
+    onAdd: () -> Unit,
+    modifier: Modifier = Modifier,
+    onRestart: (() -> Unit)? = null,
+    routineDone: Boolean? = null,
+    onRoutineCheck: () -> Unit = {},
+    onRoutine: () -> Unit = {},
+    plan: (() -> Unit)? = null
 ) {
-    Column(
-        modifier
-            .fillMaxSize()
-            .background(page)
-            .verticalScroll(rememberScrollState())
-            .imePadding()
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 16.dp)
-    ) {
-        TopLine(action = "Завершить день", trailing = date, onAction = onFinish)
-        Spacer(Modifier.height(18.dp))
-        BigRow(
-            title = "Рутина",
-            background = if (colorful) Green else MagentaWash,
-            ink = if (colorful) Color.White else CardInk,
-            onClick = onRoutine
-        )
-        tasks.forEachIndexed { index, task ->
-            TaskRow(
-                text = task.text,
-                checked = task.done,
-                colorful = colorful,
-                color = taskColors[index % taskColors.size],
-                onToggle = { onToggle(task.id, !task.done) }
-            )
+    Column(modifier.fillMaxSize().background(Black)) {
+        LazyColumn(
+            Modifier
+                .weight(1f)
+                .imePadding(),
+            contentPadding = PaddingValues(bottom = 12.dp)
+        ) {
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = action,
+                                modifier = Modifier.clickable(onClick = onAction),
+                                color = Muted,
+                                fontSize = 13.sp,
+                                maxLines = 2
+                            )
+                            if (onRestart != null) {
+                                Spacer(Modifier.size(8.dp))
+                                Box(
+                                    Modifier
+                                        .size(28.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(ButtonFace)
+                                        .clickable(onClick = onRestart),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("+", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = timer,
+                            color = Ink,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = stage,
+                            color = Muted,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                        val closed = tasks.isNotEmpty() && tasks.all { it.done }
+                        Text(date, color = if (closed) DoneGreen else Ink, style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
+            if (routineDone != null) {
+                item {
+                    Box(Modifier.padding(horizontal = 20.dp)) {
+                        SameRow("Рутина", routineDone, onRoutineCheck, onRoutine, grayDone = false)
+                    }
+                }
+            }
+            items(settled(tasks), key = { it.id }) { task ->
+                Box(Modifier.padding(horizontal = 20.dp).animateItem()) {
+                    SameRow(task.text, task.done, { onToggle(task.id, !task.done) }, { onOpen(task) })
+                }
+            }
         }
-        Spacer(Modifier.height(16.dp))
-        AddField(onAdd)
-        LookSwitch(onToggleLook)
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
+            if (plan != null) {
+                PressButton("Добавить", sound = false, color = ButtonFace, lip = 4.dp, lipColor = Silver, onClick = onAdd)
+                Spacer(Modifier.height(12.dp))
+                PressButton("Запланировать", sound = false, color = ButtonFace, lip = 4.dp, onClick = plan)
+            } else {
+                ShadowButton("Добавить", onClick = onAdd)
+            }
+        }
     }
 }
 
 @Composable
-private fun SleepStage(
-    colorful: Boolean,
-    page: Color,
-    onFinish: () -> Unit,
-    onSleep: () -> Unit,
-    onPlan: () -> Unit,
-    onToggleLook: () -> Unit,
-    modifier: Modifier = Modifier
+private fun SameRow(
+    title: String,
+    done: Boolean,
+    onCheck: () -> Unit,
+    onOpen: () -> Unit,
+    badge: String? = null,
+    badgeColor: Color = DeleteRed,
+    note: String? = null,
+    checkEnabled: Boolean = true,
+    showArrow: Boolean = false,
+    grayDone: Boolean = true
 ) {
-    Column(
-        modifier
-            .fillMaxSize()
-            .background(page)
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 16.dp)
-    ) {
-        TopLine(action = "Завершить второй этап", trailing = "", onAction = onFinish)
-        Spacer(Modifier.height(28.dp))
-        BigRow(
-            title = "Перед сном",
-            background = if (colorful) PurpleCard else MagentaWash,
-            ink = if (colorful) Color.White else CardInk,
-            onClick = onSleep
-        )
-        Spacer(Modifier.weight(1f))
-        PressButton(
-            text = "Запланировать",
-            face = if (colorful) Green else Magenta,
-            lip = if (colorful) GreenLip else MagentaLip,
-            onClick = onPlan
-        )
-        LookSwitch(onToggleLook)
-    }
-}
-
-@Composable
-private fun TopLine(action: String, trailing: String, onAction: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        TextButton(onClick = onAction) {
-            Text(action, color = MutedInk, fontSize = 15.sp)
-        }
-        if (trailing.isNotEmpty()) {
-            Text(trailing, style = MaterialTheme.typography.titleMedium, color = CardInk)
-        }
-    }
-}
-
-@Composable
-private fun BigRow(title: String, background: Color, ink: Color, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(76.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(background)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(title, color = ink, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        Text("›", color = ink, fontSize = 32.sp)
-    }
-}
-
-@Composable
-private fun TaskRow(
-    text: String,
-    checked: Boolean,
-    colorful: Boolean,
-    color: Color,
-    onToggle: () -> Unit
-) {
-    val background = if (colorful) color else Color.Transparent
-    val ink = if (colorful) Color.White else CardInk
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = 10.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(background)
-            .clickable(onClick = onToggle)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    val context = LocalContext.current
+    if (!showArrow) {
+        val view = LocalView.current
+        val check by rememberUpdatedState(onCheck)
+        val open by rememberUpdatedState(onOpen)
+        val enabled by rememberUpdatedState(checkEnabled)
+        var held by remember { mutableStateOf(false) }
+        val drop by animateDpAsState(if (held) BlockPress else 0.dp, tween(70), label = "task-press")
         Box(
             Modifier
-                .size(28.dp)
-                .border(2.dp, if (colorful) Color.White else Color(0xFFD9D3CB), CircleShape)
-                .background(if (checked && !colorful) Magenta else Color.Transparent, CircleShape),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .padding(top = 14.dp)
+                .padding(bottom = BlockWall)
+                .pointerInput(Unit) {
+                    var opened = false
+                    detectTapGestures(
+                        onLongPress = {
+                            opened = true
+                            open()
+                        },
+                        onPress = {
+                            opened = false
+                            held = true
+                            try {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                val inside = tryAwaitRelease()
+                                if (inside && !opened && enabled) {
+                                    TaskBuzz.play(context)
+                                    check()
+                                }
+                            } finally {
+                                held = false
+                            }
+                        }
+                    )
+                }
         ) {
-            if (checked) Text("✓", color = if (colorful) Color.White else Color.White, fontSize = 14.sp)
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .offset(y = BlockWall)
+                    .clip(WallShape)
+                    .background(if (done) DoneGreen else Silver)
+            )
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .offset(y = drop)
+                    .clip(FaceShape)
+                    .background(ButtonFace)
+                    .padding(vertical = 16.dp, horizontal = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = title,
+                    color = Ink,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (badge != null) {
+                    Text(
+                        badge,
+                        color = badgeColor,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                if (!note.isNullOrBlank()) {
+                    Text(
+                        note,
+                        color = Muted,
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                    )
+                }
+            }
         }
-        Spacer(Modifier.size(12.dp))
-        Text(
-            text = text,
-            color = if (checked && !colorful) MutedInk else ink,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Medium,
-            textDecoration = if (checked) TextDecoration.LineThrough else TextDecoration.None
-        )
+        return
     }
-}
-
-@Composable
-private fun AddField(onAdd: (String) -> Unit) {
-    var text by remember { mutableStateOf("") }
-    val colors = calorieFieldColors()
-    OutlinedTextField(
-        value = text,
-        onValueChange = { text = it.take(400) },
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text("Задание") },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = {
-            val clean = text.trim()
-            if (clean.isEmpty()) return@KeyboardActions
-            onAdd(clean)
-            text = ""
-        }),
-        shape = RoundedCornerShape(16.dp),
-        colors = colors
-    )
-    TextButton(
-        onClick = {
-            val clean = text.trim()
-            if (clean.isEmpty()) return@TextButton
-            onAdd(clean)
-            text = ""
-        },
-        enabled = text.isNotBlank()
-    ) { Text("Добавить") }
-}
-
-@Composable
-private fun LookSwitch(onToggleLook: () -> Unit) {
-    TextButton(onClick = onToggleLook, modifier = Modifier.fillMaxWidth()) {
-        Text("Другой вид", color = MutedInk, textAlign = TextAlign.Center)
-    }
-}
-
-@Composable
-private fun PressButton(text: String, face: Color, lip: Color, onClick: () -> Unit) {
-    val view = LocalView.current
-    var held by remember { mutableStateOf(false) }
-    val drop by animateDpAsState(if (held) 6.dp else 0.dp, tween(70), label = "plan-press")
+    val press = Modifier.clickable(enabled = checkEnabled, onClick = {
+        TaskBuzz.play(context)
+        onCheck()
+    })
     Box(
         Modifier
             .fillMaxWidth()
-            .height(68.dp)
+            .padding(top = 14.dp)
+            .padding(bottom = BlockWall)
+    ) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .offset(y = BlockWall)
+                .clip(WallShape)
+                .background(if (done) DoneGreen else Silver)
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(FaceShape)
+                .background(ButtonFace)
+                .then(press)
+                .padding(vertical = 16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = if (showArrow) 48.dp else 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = title,
+                color = if (done && grayDone) Muted else Ink,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (badge != null) {
+                Text(
+                    badge,
+                    color = badgeColor,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+            }
+            if (!note.isNullOrBlank()) {
+                Text(
+                    note,
+                    color = Muted,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                )
+            }
+        }
+        if (showArrow) Box(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .clickable(onClick = onOpen)
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("›", color = ArrowGray, fontSize = 26.sp, fontWeight = FontWeight.Medium)
+        }
+        }
+    }
+}
+
+@Composable
+private fun DayReport(
+    day: LocalDate,
+    tasks: List<CalendarEntry>,
+    onTask: (CalendarEntry) -> Unit,
+    onClose: () -> Unit
+) {
+    val epoch = day.toEpochDay()
+    val done = tasks.count { (it.postponed != epoch || it.day == epoch) && (it.done || it.state == TaskKept) }
+    BackHandler(onBack = onClose)
+    Column(Modifier.fillMaxSize().background(Black)) {
+        Column(
+            Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+        ) {
+            Text(
+                day.fullDateLabel(),
+                modifier = Modifier.fillMaxWidth().padding(top = 28.dp),
+                color = Ink,
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                "Выполнили $done из ${tasks.size}",
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
+                color = Ink,
+                fontSize = 18.sp,
+                textAlign = TextAlign.Center
+            )
+            settled(tasks).forEach { task ->
+                val moved = task.postponed == epoch && task.day != epoch
+                SameRow(
+                    title = task.text,
+                    done = !moved && (task.done || task.state == TaskKept),
+                    onCheck = { onTask(task) },
+                    onOpen = { onTask(task) },
+                    badge = if (moved) "перенесено" else null,
+                    badgeColor = Muted,
+                    note = task.comment.takeIf { it.isNotBlank() },
+                    showArrow = false
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
+            ShadowButton("Готово", onClick = onClose)
+        }
+    }
+}
+
+@Composable
+private fun CommentSheet(
+    task: CalendarEntry,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var comment by remember(task.id) { mutableStateOf(task.comment) }
+    val colors = darkFields()
+    FullScreenAddSheet(onDismiss = onDismiss, color = Black) {
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(Black)
+                .imePadding()
+        ) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+            ) {
+                Text(
+                    "Комментарий",
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Ink,
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    task.text,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp),
+                    color = Muted,
+                    fontSize = 16.sp,
+                    textAlign = TextAlign.Center
+                )
+                OutlinedTextField(
+                    value = comment,
+                    onValueChange = { comment = it.take(400) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Комментарий") },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = colors
+                )
+            }
+            Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
+                ShadowButton("Сохранить") { onSave(comment) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShadowButton(
+    text: String,
+    wall: Color = Silver,
+    gap: Dp = 6.dp,
+    onClick: () -> Unit
+) {
+    val view = LocalView.current
+    val click by rememberUpdatedState(onClick)
+    var held by remember { mutableStateOf(false) }
+    val drop by animateDpAsState(if (held) BlockPress else 0.dp, tween(70), label = "block-press")
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = gap)
+            .padding(bottom = BlockWall)
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
                     held = true
-                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                     try {
-                        DayClick.play()
-                    } catch (_: IllegalStateException) {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        val inside = tryAwaitRelease()
+                        if (inside) click()
+                    } finally {
+                        held = false
+                    }
+                })
+            }
+    ) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .offset(y = BlockWall)
+                .clip(WallShape)
+                .background(wall)
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .offset(y = drop)
+                .clip(FaceShape)
+                .background(ButtonFace)
+                .padding(vertical = 16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                color = Ink,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+private fun TaskEditorSheet(
+    task: CalendarEntry,
+    onDismiss: () -> Unit,
+    onSave: (String, String) -> Unit,
+    onDelete: () -> Unit
+) {
+    var title by remember(task.id) { mutableStateOf(task.text) }
+    var detail by remember(task.id) { mutableStateOf(task.detail) }
+    var describe by remember(task.id) { mutableStateOf(task.detail.isNotBlank()) }
+    val colors = darkFields()
+    FullScreenAddSheet(onDismiss = onDismiss, color = Black, instant = true) {
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(Black)
+                .imePadding()
+        ) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+            ) {
+                Text(
+                    "Задание",
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Ink,
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it.take(400) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Заголовок") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = colors
+                )
+                if (describe) {
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = detail,
+                        onValueChange = { detail = it.take(400) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Описание") },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = colors
+                    )
+                }
+                if (task.comment.isNotBlank()) {
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "Комментарий",
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Muted,
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        task.comment,
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        color = Ink,
+                        fontSize = 16.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 12.dp)
+            ) {
+                if (!describe) {
+                    PressButton("Добавить описание", sound = false, color = ButtonFace, lip = 4.dp) { describe = true }
+                    Spacer(Modifier.height(12.dp))
+                }
+                PressButton("Сохранить", sound = false, color = ButtonFace, lip = 4.dp) {
+                    if (title.trim().isEmpty()) return@PressButton
+                    onSave(title, detail)
+                }
+                TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) {
+                    Text("Удалить из списка", color = DeleteRed, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SilverButton(text: String, arrow: Boolean = false, onClick: () -> Unit) {
+    val view = LocalView.current
+    val click by rememberUpdatedState(onClick)
+    var held by remember { mutableStateOf(false) }
+    val drop by animateDpAsState(if (held) BlockPress else 0.dp, tween(70), label = "silver-press")
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp)
+            .padding(bottom = BlockWall)
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    held = true
+                    try {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        val inside = tryAwaitRelease()
+                        if (inside) click()
+                    } finally {
+                        held = false
+                    }
+                })
+            }
+    ) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .offset(y = BlockWall)
+                .clip(WallShape)
+                .background(Silver)
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .offset(y = drop)
+                .clip(FaceShape)
+                .background(ButtonFace)
+                .padding(vertical = 16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = if (arrow) 48.dp else 20.dp),
+                color = Ink,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            if (arrow) {
+                Text(
+                    "›",
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp),
+                    color = ArrowGray,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewTaskSheet(
+    onDismiss: () -> Unit,
+    onAdd: (String, String) -> Unit,
+    onBacklog: (() -> Unit)? = null
+) {
+    var title by remember { mutableStateOf("") }
+    var detail by remember { mutableStateOf("") }
+    val colors = darkFields()
+    FullScreenAddSheet(onDismiss = onDismiss, color = Black) {
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(Black)
+                .imePadding()
+        ) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+            ) {
+                Text(
+                    "Новое задание",
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Ink,
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it.take(400) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Заголовок") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = colors
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = detail,
+                    onValueChange = { detail = it.take(400) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Описание") },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = colors
+                )
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 12.dp)
+            ) {
+                PressButton("Добавить", sound = false, color = ButtonFace, lip = 4.dp, lipColor = Silver) {
+                    val clean = title.trim()
+                    if (clean.isEmpty()) return@PressButton
+                    onAdd(clean, detail.trim())
+                }
+                if (onBacklog != null) {
+                    Spacer(Modifier.height(12.dp))
+                    ShadowButton("Все задания", onClick = onBacklog)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PressButton(
+    text: String,
+    sound: Boolean = true,
+    color: Color = Magenta,
+    lip: Dp = 8.dp,
+    lipColor: Color = MagentaLip,
+    onClick: () -> Unit
+) {
+    val view = LocalView.current
+    var held by remember { mutableStateOf(false) }
+    val wall = if (lip < BlockWall) BlockWall else lip
+    val drop by animateDpAsState(if (held) BlockPress else 0.dp, tween(70), label = "press")
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = wall)
+            .pointerInput(sound) {
+                detectTapGestures(onPress = {
+                    held = true
+                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                    if (sound) {
+                        try {
+                            DayClick.play()
+                        } catch (_: IllegalStateException) {
+                        }
                     }
                     val inside = tryAwaitRelease()
                     held = false
@@ -450,224 +1102,626 @@ private fun PressButton(text: String, face: Color, lip: Color, onClick: () -> Un
     ) {
         Box(
             Modifier
-                .fillMaxWidth()
-                .height(60.dp)
-                .align(Alignment.BottomCenter)
-                .clip(RoundedCornerShape(18.dp))
-                .background(lip)
+                .matchParentSize()
+                .offset(y = wall)
+                .clip(WallShape)
+                .background(lipColor)
         )
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(60.dp)
                 .offset(y = drop)
-                .clip(RoundedCornerShape(18.dp))
-                .background(face),
+                .clip(FaceShape)
+                .background(color)
+                .padding(vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(text, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text,
+                color = if (color == Magenta) Color.White else Ink,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
+    }
+}
+
+@Composable
+private fun PlusButton(onClick: () -> Unit) {
+    val view = LocalView.current
+    val click by rememberUpdatedState(onClick)
+    Box(
+        Modifier
+            .size(60.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(ButtonFace)
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                    val inside = tryAwaitRelease()
+                    if (inside) click()
+                })
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text("+", color = Ink, fontSize = 32.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
 private fun RoutineSheet(
     morning: MorningPlan,
-    colorful: Boolean,
+    bodyKg: Double,
     onDismiss: () -> Unit,
     onSave: (List<RitualItem>) -> Unit
 ) {
-    var rows by remember { mutableStateOf(morning.items.ifEmpty { listOf(RitualItem(0, "")) }) }
-    FullScreenAddSheet(onDismiss = onDismiss) {
+    var rows by remember { mutableStateOf(morning.items) }
+    var editing by remember { mutableStateOf<Int?>(null) }
+    FullScreenAddSheet(onDismiss = onDismiss, color = Black) {
         Column(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .background(Black)
                 .imePadding()
-                .padding(horizontal = 20.dp)
         ) {
-            Text("Рутина", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = if (colorful) Green else CardInk)
-            Spacer(Modifier.height(8.dp))
+            Column(
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+            ) {
             Text(
-                "Один список на каждый день.",
-                color = MutedInk,
-                style = MaterialTheme.typography.bodyMedium
+                "Рутина",
+                modifier = Modifier.fillMaxWidth(),
+                color = Ink,
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Один список на каждый день. Укажите тренировку, выбрав задание.",
+                modifier = Modifier.fillMaxWidth(),
+                color = Muted,
+                textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(16.dp))
             rows.forEachIndexed { index, item ->
-                EditorRow(
-                    value = item.text,
-                    colorful = colorful,
-                    accent = if (colorful) Green else Color.White,
-                    onChange = { typed ->
-                        rows = rows.mapIndexed { row, current ->
-                            if (row == index) current.copy(text = typed.take(200)) else current
-                        }
-                    },
-                    onDelete = { rows = rows.filterIndexed { row, _ -> row != index } }
-                )
+                val picked = item.workout.isNotBlank()
+                ShadowButton(
+                    text = item.text.ifBlank { "Без названия" },
+                    wall = if (picked) DoneGreen else Silver,
+                    gap = 14.dp
+                ) { editing = index }
             }
-            TextButton(onClick = { rows = rows + RitualItem(0, "") }) { Text("Добавить") }
             Spacer(Modifier.height(12.dp))
-            PressButton(
-                text = "Сохранить",
-                face = if (colorful) Green else Magenta,
-                lip = if (colorful) GreenLip else MagentaLip,
-                onClick = { onSave(rows) }
-            )
-            Spacer(Modifier.height(20.dp))
+        }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 12.dp)
+        ) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                PlusButton {
+                    val next = rows + RitualItem(0, "")
+                    rows = next
+                    editing = next.lastIndex
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            PressButton("Сохранить", sound = false, color = ButtonFace, lip = 4.dp) {
+                onSave(rows.filter { it.text.isNotBlank() })
+            }
+        }
+        }
+    }
+    val index = editing
+    if (index != null && index in rows.indices) {
+        RitualEditor(
+            item = rows[index],
+            bodyKg = bodyKg,
+            onDismiss = {
+                if (rows.getOrNull(index)?.text.isNullOrBlank()) {
+                    rows = rows.filterIndexed { row, _ -> row != index }
+                }
+                editing = null
+            },
+            onChange = { next -> rows = rows.mapIndexed { row, current -> if (row == index) next else current } },
+            onDelete = {
+                rows = rows.filterIndexed { row, _ -> row != index }
+                editing = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun RitualEditor(
+    item: RitualItem,
+    bodyKg: Double,
+    onDismiss: () -> Unit,
+    onChange: (RitualItem) -> Unit,
+    onDelete: () -> Unit
+) {
+    var title by remember(item) { mutableStateOf(item.text) }
+    var detail by remember(item) { mutableStateOf(item.detail) }
+    var draft by remember(item) { mutableStateOf(item) }
+    var picking by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val colors = darkFields()
+    val kind = WorkoutKind.entries.firstOrNull { it.key == draft.workout }
+    FullScreenAddSheet(onDismiss = onDismiss, color = Black, instant = true) {
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(Black)
+                .imePadding()
+        ) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+            ) {
+                Text(
+                    "Задание",
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Ink,
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it.take(200); error = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Заголовок") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = colors
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = detail,
+                    onValueChange = { detail = it.take(400) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Описание") },
+                    minLines = 2,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = colors
+                )
+                Spacer(Modifier.height(16.dp))
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 12.dp)
+            ) {
+                if (error != null) {
+                    Text(error.orEmpty(), color = DeleteRed)
+                    Spacer(Modifier.height(8.dp))
+                }
+                SilverButton(kind?.title ?: "Выбрать тренировку") { picking = true }
+                Spacer(Modifier.height(12.dp))
+                PressButton("Сохранить", sound = false, color = ButtonFace, lip = 4.dp) {
+                    if (title.isBlank()) {
+                        error = "Впиши заголовок"
+                    } else {
+                        onChange(draft.copy(text = title.trim(), detail = detail.trim()))
+                        onDismiss()
+                    }
+                }
+                TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) {
+                    Text("Удалить", color = DeleteRed, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+    if (picking) {
+        RoutineWorkoutPicker(
+            item = draft,
+            bodyKg = bodyKg,
+            onDismiss = { picking = false },
+            onPick = { next ->
+                draft = next
+                picking = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun RoutineWorkoutPicker(
+    item: RitualItem,
+    bodyKg: Double,
+    onDismiss: () -> Unit,
+    onPick: (RitualItem) -> Unit
+) {
+    var kind by remember(item) {
+        mutableStateOf(
+            WorkoutKind.entries.firstOrNull { it.key == item.workout } ?: WorkoutKind.entries.first()
+        )
+    }
+    var minutes by remember(item) { mutableStateOf(item.minutes.takeIf { it > 0 }?.toString().orEmpty()) }
+    var calories by remember(item) { mutableStateOf(item.kcal.takeIf { it > 0 }?.toString().orEmpty()) }
+    var amount by remember(item) { mutableStateOf(item.amount.takeIf { it > 0 }?.toString().orEmpty()) }
+    var sets by remember(item) { mutableStateOf(item.sets.takeIf { it > 0 }?.toString().orEmpty()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val colors = darkFields()
+    val chosen = kind
+    val preview = chosen?.let {
+        measureWorkout(
+            it,
+            minutes.toIntOrNull() ?: 0,
+            calories.toIntOrNull() ?: 0,
+            amount.toIntOrNull() ?: 0,
+            sets.toIntOrNull() ?: 0,
+            bodyKg
+        )
+    }
+    FullScreenAddSheet(onDismiss = onDismiss, color = Black) {
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(Black)
+                .imePadding()
+        ) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+            ) {
+                Text(
+                    "Тренировка",
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Ink,
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(16.dp))
+                WorkoutKind.entries.forEach { entry ->
+                    ShadowButton(
+                        text = entry.title,
+                        wall = if (entry == kind) DoneGreen else Silver
+                    ) {
+                        kind = entry
+                        error = null
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                when (chosen) {
+                    null -> Unit
+                    WorkoutKind.Elliptical -> {
+                        RoutineNumber("Минуты", minutes, colors) { minutes = it; error = null }
+                        Spacer(Modifier.height(12.dp))
+                        RoutineNumber("Калории", calories, colors) { calories = it; error = null }
+                    }
+                    WorkoutKind.Walk -> RoutineNumber("Минуты", minutes, colors) { minutes = it; error = null }
+                    WorkoutKind.Pushups, WorkoutKind.Pullups -> {
+                        RoutineNumber("Сколько раз", amount, colors) { amount = it; error = null }
+                    }
+                    WorkoutKind.Dumbbell -> {
+                        RoutineNumber("Подходы", sets, colors) { sets = it; error = null }
+                        Spacer(Modifier.height(12.dp))
+                        RoutineNumber("Повторы", amount, colors) { amount = it; error = null }
+                    }
+                    WorkoutKind.Reading -> RoutineNumber("Страницы", amount, colors) { amount = it; error = null }
+                }
+                if (preview != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "${preview.kcal} ккал",
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Ink,
+                        textAlign = TextAlign.Center,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (error != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(error.orEmpty(), color = DeleteRed, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                }
+                Spacer(Modifier.height(12.dp))
+                PressButton("Готово") {
+                    val picked = kind
+                    if (picked == null) {
+                        error = "Выбери тренировку"
+                        return@PressButton
+                    }
+                    val built = measureWorkout(
+                        picked,
+                        minutes.toIntOrNull() ?: 0,
+                        calories.toIntOrNull() ?: 0,
+                        amount.toIntOrNull() ?: 0,
+                        sets.toIntOrNull() ?: 0,
+                        bodyKg
+                    )
+                    if (built == null) {
+                        error = "Заполни поля"
+                    } else {
+                        onPick(
+                            item.copy(
+                                workout = picked.key,
+                                minutes = if (picked == WorkoutKind.Elliptical || picked == WorkoutKind.Walk) minutes.toIntOrNull() ?: 0 else 0,
+                                kcal = if (picked == WorkoutKind.Elliptical) calories.toIntOrNull() ?: 0 else 0,
+                                amount = built.amount,
+                                sets = built.sets
+                            )
+                        )
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
         }
     }
 }
 
 @Composable
-private fun TaskSheet(
+private fun RoutineNumber(
+    label: String,
+    value: String,
+    colors: androidx.compose.material3.TextFieldColors,
+    onValue: (String) -> Unit
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { onValue(it.filter(Char::isDigit).take(5)) },
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(label) },
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        colors = colors,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+        )
+    )
+}
+
+@Composable
+private fun PlanMenu(
+    day: LocalDate,
+    onDismiss: () -> Unit,
+    onRoutine: () -> Unit,
+    onDay: () -> Unit,
+    onSleep: () -> Unit
+) {
+    FullScreenAddSheet(onDismiss = onDismiss, color = Black) {
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(Black)
+        ) {
+            Text(
+                text = day.fullDateLabel(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                color = Ink,
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.weight(1f))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 12.dp)
+            ) {
+                SilverButton("Рутина", arrow = true, onClick = onRoutine)
+                SilverButton("Первый этап", arrow = true, onClick = onDay)
+                SilverButton("Второй этап", arrow = true, onClick = onSleep)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlanTasksSheet(
     title: String,
     tasks: List<CalendarEntry>,
-    colorful: Boolean,
-    accent: Color,
     onDismiss: () -> Unit,
+    onAdd: () -> Unit,
     onToggle: (Long, Boolean) -> Unit,
-    onAdd: (String) -> Unit,
-    onDelete: (Long) -> Unit
+    onOpen: (CalendarEntry) -> Unit
 ) {
-    FullScreenAddSheet(onDismiss = onDismiss) {
+    FullScreenAddSheet(onDismiss = onDismiss, color = Black) {
         Column(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .imePadding()
-                .padding(horizontal = 20.dp)
+                .background(Black)
         ) {
-            Text(title, fontSize = 32.sp, fontWeight = FontWeight.Bold, color = if (colorful) accent else CardInk)
-            Spacer(Modifier.height(12.dp))
-            tasks.forEachIndexed { index, task ->
-                TaskRow(
-                    text = task.text,
-                    checked = task.done,
-                    colorful = colorful,
-                    color = if (colorful) accent else taskColors[index % taskColors.size],
-                    onToggle = { onToggle(task.id, !task.done) }
-                )
+            Text(
+                text = title,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                color = Ink,
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            LazyColumn(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+            ) {
+                items(settled(tasks), key = { it.id }) { task ->
+                    Box(Modifier.animateItem()) {
+                        SameRow(task.text, task.done, { onToggle(task.id, !task.done) }, { onOpen(task) })
+                    }
+                }
+                item { Spacer(Modifier.height(12.dp)) }
             }
-            Spacer(Modifier.height(12.dp))
-            AddField(onAdd)
-            tasks.forEach { task ->
-                TextButton(onClick = { onDelete(task.id) }) { Text("Удалить «${task.text}»", color = MutedInk) }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 16.dp)
+            ) {
+                ShadowButton("Добавить", onClick = onAdd)
             }
-            Spacer(Modifier.height(20.dp))
         }
     }
 }
 
 @Composable
-private fun PlanSheet(
-    tomorrow: LocalDate,
-    entries: List<CalendarEntry>,
-    morning: MorningPlan,
-    colorful: Boolean,
+private fun AllTasksSheet(
+    tasks: List<CalendarEntry>,
     onDismiss: () -> Unit,
-    onSaveMorning: (List<RitualItem>) -> Unit,
-    onAddTask: (LocalDate, Int, String) -> Unit,
-    onDeleteTask: (Long) -> Unit
+    onOpen: (CalendarEntry) -> Unit,
+    onToggle: ((Long, Boolean) -> Unit)? = null,
+    onPlace: ((CalendarEntry) -> Unit)? = null,
+    currentDay: Long? = null,
+    currentBlock: Int? = null
 ) {
-    val dayTasks = entries.filter { it.day == tomorrow.toEpochDay() && it.block == TaskDay }
-    val sleepTasks = entries.filter { it.day == tomorrow.toEpochDay() && it.block == TaskSleep }
-    var routine by remember { mutableStateOf(morning.items.ifEmpty { listOf(RitualItem(0, "")) }) }
-    FullScreenAddSheet(onDismiss = {
-        onSaveMorning(routine)
-        onDismiss()
-    }) {
+    var doneTab by remember { mutableStateOf(false) }
+    val unfinished = tasks.filter { task ->
+        task.state == TaskLive && !task.done &&
+            !(currentDay != null && task.day == currentDay && task.block == currentBlock)
+    }
+        .sortedWith(compareBy({ it.day }, { it.id }))
+    val finished = tasks.filter { it.state == TaskDeleted || it.state == TaskKept || (it.state == TaskLive && it.done) }
+        .sortedWith(compareByDescending<CalendarEntry> { it.day }.thenByDescending { it.id })
+    val shown = if (doneTab) finished else unfinished
+    FullScreenAddSheet(onDismiss = onDismiss, color = Black) {
         Column(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .imePadding()
-                .padding(horizontal = 20.dp)
+                .background(Black)
         ) {
-            Text("Завтра", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = CardInk)
-            Text(tomorrow.monthDayLabel(), color = MutedInk, style = MaterialTheme.typography.bodyLarge)
-            Spacer(Modifier.height(16.dp))
-            SectionTitle("День", if (colorful) BlueCard else CardInk)
-            dayTasks.forEach { task ->
-                PlanTask(task.text, colorful, BlueCard, { onDeleteTask(task.id) })
+            Text(
+                "Все задания",
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                color = Ink,
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+                TaskTab("Все невыполненные", !doneTab, Modifier.weight(1f)) { doneTab = false }
+                Spacer(Modifier.size(8.dp))
+                TaskTab("Все выполненные", doneTab, Modifier.weight(1f)) { doneTab = true }
             }
-            AddField { onAddTask(tomorrow, TaskDay, it) }
-            Spacer(Modifier.height(12.dp))
-            SectionTitle("Перед сном", if (colorful) PurpleCard else CardInk)
-            sleepTasks.forEach { task ->
-                PlanTask(task.text, colorful, PurpleCard, { onDeleteTask(task.id) })
+            Column(
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+            ) {
+                if (shown.isEmpty()) {
+                    Text(
+                        if (doneTab) "Выполненных нет." else "Невыполненных нет.",
+                        color = Muted
+                    )
+                }
+                shown.forEach { task ->
+                    Text(
+                        LocalDate.ofEpochDay(task.day).monthDayLabel(),
+                        color = Muted,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                    if (!doneTab && onPlace != null) {
+                        PlaceRow(task.text, { onPlace(task) }, { onOpen(task) })
+                    } else if (task.state == TaskDeleted) {
+                        SameRow(
+                            task.text,
+                            false,
+                            {},
+                            { onOpen(task) },
+                            badge = "удалено",
+                            note = task.comment,
+                            checkEnabled = false
+                        )
+                    } else if (onToggle != null && task.state == TaskLive) {
+                        SameRow(
+                            task.text,
+                            task.done,
+                            { onToggle(task.id, !task.done) },
+                            { onOpen(task) },
+                            note = task.comment
+                        )
+                    } else {
+                        SameRow(
+                            task.text,
+                            true,
+                            {},
+                            { onOpen(task) },
+                            note = task.comment,
+                            checkEnabled = false
+                        )
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
             }
-            AddField { onAddTask(tomorrow, TaskSleep, it) }
-            Spacer(Modifier.height(12.dp))
-            SectionTitle("Рутина", if (colorful) Green else CardInk)
-            routine.forEachIndexed { index, item ->
-                EditorRow(
-                    value = item.text,
-                    colorful = colorful,
-                    accent = if (colorful) Green else Color.White,
-                    onChange = { typed ->
-                        routine = routine.mapIndexed { row, current ->
-                            if (row == index) current.copy(text = typed.take(200)) else current
-                        }
-                    },
-                    onDelete = { routine = routine.filterIndexed { row, _ -> row != index } }
-                )
-            }
-            TextButton(onClick = { routine = routine + RitualItem(0, "") }) { Text("Добавить пункт рутины") }
-            Spacer(Modifier.height(20.dp))
         }
     }
 }
 
 @Composable
-private fun SectionTitle(text: String, color: Color) {
-    Text(text, color = color, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-    Spacer(Modifier.height(8.dp))
+private fun TaskTab(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Text(
+        text = text,
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) Magenta else Black)
+            .border(1.5.dp, Magenta, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 8.dp),
+        color = if (selected) Color.White else Ink,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center,
+        lineHeight = 18.sp
+    )
 }
 
 @Composable
-private fun PlanTask(text: String, colorful: Boolean, color: Color, onDelete: () -> Unit) {
+private fun PlaceRow(title: String, onPlace: () -> Unit, onOpen: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(bottom = 8.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (colorful) color else MagentaWash)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(top = 10.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .border(1.5.dp, Magenta, RoundedCornerShape(18.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text,
-            modifier = Modifier.weight(1f),
-            color = if (colorful) Color.White else CardInk,
-            fontSize = 18.sp,
+            text = title,
+            modifier = Modifier
+                .weight(1f)
+                .clickable(onClick = onOpen)
+                .padding(end = 8.dp),
+            color = Ink,
+            fontSize = 20.sp,
             fontWeight = FontWeight.Medium
         )
-        Text("×", color = if (colorful) Color.White else MutedInk, fontSize = 22.sp, modifier = Modifier.clickable(onClick = onDelete))
+        TextButton(onClick = onPlace) {
+            Text("Добавить", color = Magenta, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
 @Composable
-private fun EditorRow(
-    value: String,
-    colorful: Boolean,
-    accent: Color,
-    onChange: (String) -> Unit,
-    onDelete: () -> Unit
-) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = onChange,
-            modifier = Modifier.weight(1f),
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            colors = calorieFieldColors()
-        )
-        TextButton(onClick = onDelete) { Text("×", color = if (colorful) accent else MutedInk, fontSize = 22.sp) }
-    }
-}
+private fun darkFields() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Ink,
+    unfocusedTextColor = Ink,
+    cursorColor = Magenta,
+    focusedBorderColor = Magenta,
+    unfocusedBorderColor = Color(0xFF3A3A3A),
+    focusedLabelColor = Magenta,
+    unfocusedLabelColor = Muted,
+    focusedContainerColor = Black,
+    unfocusedContainerColor = Black
+)

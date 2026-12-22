@@ -17,15 +17,26 @@ import com.example.caloriecounting.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
-data class RitualItem(val id: Long, val text: String)
+data class RitualItem(
+    val id: Long,
+    val text: String,
+    val detail: String = "",
+    val workout: String = "",
+    val minutes: Int = 0,
+    val amount: Int = 0,
+    val sets: Int = 0,
+    val kcal: Int = 0
+)
 
 const val PhaseStart = "start"
 const val PhaseDay = "day"
 const val PhaseSleep = "sleep"
+const val PhaseHold = "hold"
 
 data class DaySession(val phase: String = PhaseStart, val at: Long = 0L)
 
@@ -37,7 +48,9 @@ data class MorningPlan(
     val startedDay: Long = Long.MIN_VALUE,
     val startedAt: Long = 0L,
     val morningMinute: Int = DefaultMorningMinute,
-    val timerMinutes: Int = DefaultTimerMinutes
+    val timerMinutes: Int = DefaultTimerMinutes,
+    val routineDoneDay: Long = Long.MIN_VALUE,
+    val routineAppliedDay: Long = Long.MIN_VALUE
 )
 
 object DayPlan {
@@ -51,6 +64,8 @@ object DayPlan {
     private const val StartedAtKey = "ritual_started_at"
     private const val MorningKey = "morning_minute"
     private const val TimerKey = "morning_timer"
+    private const val RoutineDoneKey = "ritual_done_day"
+    private const val RoutineAppliedKey = "ritual_applied_day"
     private const val PhaseKey = "day_phase"
     private const val PhaseAtKey = "day_phase_at"
     private const val LookKey = "day_look_color"
@@ -80,7 +95,9 @@ object DayPlan {
             startedDay = prefs.getLong(StartedDayKey, Long.MIN_VALUE),
             startedAt = prefs.getLong(StartedAtKey, 0L),
             morningMinute = prefs.getInt(MorningKey, DefaultMorningMinute).coerceIn(0, 1439),
-            timerMinutes = prefs.getInt(TimerKey, DefaultTimerMinutes).coerceIn(1, 180)
+            timerMinutes = prefs.getInt(TimerKey, DefaultTimerMinutes).coerceIn(1, 180),
+            routineDoneDay = prefs.getLong(RoutineDoneKey, Long.MIN_VALUE),
+            routineAppliedDay = prefs.getLong(RoutineAppliedKey, Long.MIN_VALUE)
         )
     }
 
@@ -94,6 +111,8 @@ object DayPlan {
             .putLong(StartedAtKey, plan.startedAt)
             .putInt(MorningKey, plan.morningMinute.coerceIn(0, 1439))
             .putInt(TimerKey, plan.timerMinutes.coerceIn(1, 180))
+            .putLong(RoutineDoneKey, plan.routineDoneDay)
+            .putLong(RoutineAppliedKey, plan.routineAppliedDay)
             .commit()
     }
 
@@ -114,7 +133,7 @@ object DayPlan {
 
     fun advance(session: DaySession, now: LocalDateTime): DaySession {
         if (session.phase == PhaseStart) return session
-        val day = if (now.hour >= 7) now.toLocalDate() else now.toLocalDate().minusDays(1)
+        val day = stageDay(now)
         val zone = ZoneId.systemDefault()
         val seven = day.atTime(7, 0).atZone(zone).toInstant().toEpochMilli()
         if (session.at < seven) return DaySession(PhaseStart, 0L)
@@ -151,14 +170,14 @@ object DayPlan {
             val dao = CalorieDatabase.get(context).calendarDao()
             dao.forDay(today.toEpochDay()) + dao.forDay(tomorrow.toEpochDay())
         }
-        val sleep = entries.filter { it.day == today.toEpochDay() && it.block == TaskSleep }
-        val tomorrowTasks = entries.filter { it.day == tomorrow.toEpochDay() && it.block == TaskDay }
+        val sleep = entries.filter { it.day == today.toEpochDay() && it.block == TaskSleep && it.state == TaskLive }
+        val tomorrowTasks = entries.filter { it.day == tomorrow.toEpochDay() && it.block == TaskDay && it.state == TaskLive }
+        if (tomorrowTasks.isNotEmpty()) CalendarReminders.showTomorrowFirst(context, tomorrowTasks)
         val lines = buildList {
             add("Пора настроить следующий день.")
             if (sleep.isEmpty()) add("Список перед сном пуст.")
             else add("Перед сном: " + sleep.joinToString { it.text })
             if (tomorrowTasks.isEmpty()) add("На завтра заданий ещё нет.")
-            else add("Завтра: " + tomorrowTasks.joinToString { it.text })
         }
         notify(context, EveningNotice, "Вечер", lines.joinToString("\n"))
     }
@@ -229,16 +248,54 @@ object DayPlan {
     }
 
     private fun encodeItems(items: List<RitualItem>): String =
-        items.joinToString("\n") { "${it.id}\t${it.text.replace('\n', ' ').replace('\t', ' ')}" }
+        items.joinToString("\n") { item ->
+            JSONObject()
+                .put("id", item.id)
+                .put("text", item.text)
+                .put("detail", item.detail)
+                .put("workout", item.workout)
+                .put("minutes", item.minutes)
+                .put("amount", item.amount)
+                .put("sets", item.sets)
+                .put("kcal", item.kcal)
+                .toString()
+        }
 
     private fun decodeItems(raw: String?): List<RitualItem> =
         raw.orEmpty().lineSequence().mapNotNull { line ->
-            val tab = line.indexOf('\t')
-            if (tab <= 0) return@mapNotNull null
-            val id = line.substring(0, tab).toLongOrNull() ?: return@mapNotNull null
-            val text = line.substring(tab + 1).trim()
-            if (id <= 0L || text.isEmpty()) null else RitualItem(id, text)
+            val trimmed = line.trim()
+            if (trimmed.startsWith("{")) decodeRitualJson(trimmed) else decodeRitualLine(trimmed)
         }.toList()
+
+    private fun decodeRitualJson(line: String): RitualItem? {
+        val obj = try {
+            JSONObject(line)
+        } catch (_: Exception) {
+            return null
+        }
+        val id = obj.optLong("id")
+        val text = obj.optString("text").trim()
+        if (id <= 0L || text.isEmpty()) return null
+        return RitualItem(
+            id = id,
+            text = text,
+            detail = obj.optString("detail").trim().take(400),
+            workout = obj.optString("workout").trim(),
+            minutes = obj.optInt("minutes"),
+            amount = obj.optInt("amount"),
+            sets = obj.optInt("sets"),
+            kcal = obj.optInt("kcal")
+        )
+    }
+
+    private fun decodeRitualLine(line: String): RitualItem? {
+        val tab = line.indexOf('\t')
+        if (tab <= 0) return null
+        val id = line.substring(0, tab).toLongOrNull() ?: return null
+        val text = line.substring(tab + 1).trim()
+        if (id <= 0L || text.isEmpty()) return null
+        return RitualItem(id, text)
+    }
 }
 
 class DayAlarmReceiver : BroadcastReceiver() {

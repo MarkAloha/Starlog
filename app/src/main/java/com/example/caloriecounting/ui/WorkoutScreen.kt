@@ -573,8 +573,6 @@ private fun customColorsFor(name: String): androidx.compose.ui.graphics.Color {
     }
 }
 
-private data class BuiltWorkout(val minutes: Int, val kcal: Int, val amount: Int, val sets: Int)
-
 private fun builtWorkout(
     kind: WorkoutKind,
     minutesText: String,
@@ -584,35 +582,9 @@ private fun builtWorkout(
     pagesText: String,
     bodyKg: Double
 ): BuiltWorkout? {
-    fun number(text: String) = text.toIntOrNull()?.takeIf { it > 0 }
-    return when (kind) {
-        WorkoutKind.Elliptical -> {
-            val minutes = number(minutesText) ?: return null
-            val kcal = number(kcalText) ?: return null
-            BuiltWorkout(minutes, kcal, 0, 0)
-        }
-        WorkoutKind.Walk -> {
-            val minutes = number(minutesText) ?: return null
-            BuiltWorkout(minutes, WorkoutMath.walkKcal(minutes, bodyKg), 0, 0)
-        }
-        WorkoutKind.Pushups -> {
-            val reps = number(repsText) ?: return null
-            BuiltWorkout(WorkoutMath.pushupMinutes(reps), WorkoutMath.pushupKcal(reps, bodyKg), reps, 0)
-        }
-        WorkoutKind.Pullups -> {
-            val reps = number(repsText) ?: return null
-            BuiltWorkout(WorkoutMath.pullupMinutes(reps), WorkoutMath.pullupKcal(reps, bodyKg), reps, 0)
-        }
-        WorkoutKind.Dumbbell -> {
-            val sets = number(setsText) ?: return null
-            val reps = number(repsText) ?: return null
-            BuiltWorkout(WorkoutMath.curlMinutes(sets, reps), WorkoutMath.curlKcal(sets, reps, bodyKg), reps, sets)
-        }
-        WorkoutKind.Reading -> {
-            val pages = number(pagesText) ?: return null
-            BuiltWorkout(WorkoutMath.readingMinutes(pages), WorkoutMath.readingKcal(pages, bodyKg), pages, 0)
-        }
-    }
+    fun number(text: String) = text.toIntOrNull() ?: 0
+    val amount = if (kind == WorkoutKind.Reading) number(pagesText) else number(repsText)
+    return measureWorkout(kind, number(minutesText), number(kcalText), amount, number(setsText), bodyKg)
 }
 
 @Composable

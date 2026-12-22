@@ -1,5 +1,6 @@
 package com.example.caloriecounting.ui
 
+import android.view.HapticFeedbackConstants
 import android.Manifest
 import android.content.ClipData
 import android.content.Context
@@ -10,7 +11,9 @@ import android.content.res.Configuration
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +30,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -36,7 +41,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -62,14 +66,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.input.ImeAction
@@ -110,9 +118,9 @@ import java.time.LocalDateTime
 import java.time.YearMonth
 
 private enum class AppTab(val label: String) {
-    Food("Еда"),
     Day("День"),
-    Diary("Дневник"),
+    Food("Еда"),
+    Diary("Календарь"),
     Workout("Тренировки"),
     Chart("График")
 }
@@ -141,6 +149,8 @@ fun CalorieApp(openChart: Boolean = false) {
     val monthNotes by viewModel.monthNotes.collectAsState(emptyList())
     val morning by viewModel.morning.collectAsState()
     val daySession by viewModel.session.collectAsState()
+    val dayReport by viewModel.dayReport.collectAsState()
+    val redStars by viewModel.redStars.collectAsState()
     val colorfulDay by viewModel.colorful.collectAsState()
     val barcodes by viewModel.barcodes.collectAsState(emptyList())
     CalorieCountingTheme(darkTheme = themeIsDark(themeMode, isSystemInDarkTheme())) {
@@ -196,15 +206,23 @@ fun CalorieApp(openChart: Boolean = false) {
         onStartMorning = viewModel::beginDay,
         onFinishDay = viewModel::finishDayStage,
         onFinishSecond = viewModel::finishSecondStage,
+        onRestartDay = viewModel::restartDay,
         onSyncDay = viewModel::syncDay,
         onToggleLook = viewModel::toggleLook,
+        onToggleRoutine = viewModel::toggleRoutine,
         dayPhase = daySession.phase,
         colorfulDay = colorfulDay,
         onDeleteTask = viewModel::deleteTask,
         onToggleRitual = viewModel::toggleRitual,
         onSaveMorning = viewModel::saveMorning,
         onAddTask = viewModel::addTask,
-        onToggleTask = viewModel::toggleTask
+        onPlaceTask = viewModel::placeTask,
+        onToggleTask = viewModel::toggleTask,
+        onUpdateTask = viewModel::updateTask,
+        onCommentTask = viewModel::commentTask,
+        dayReport = dayReport,
+        onDismissReport = viewModel::dismissDayReport,
+        redStars = redStars,
     )
     }
 }
@@ -263,28 +281,38 @@ private fun CalorieScaffold(
     onStartMorning: () -> Unit = {},
     onFinishDay: () -> Unit = {},
     onFinishSecond: () -> Unit = {},
+    onRestartDay: () -> Unit = {},
     onSyncDay: (LocalDateTime) -> Unit = {},
     onToggleLook: () -> Unit = {},
+    onToggleRoutine: () -> Unit = {},
     dayPhase: String = "start",
     colorfulDay: Boolean = false,
     onDeleteTask: (Long) -> Unit = {},
     onToggleRitual: (Long) -> Unit = {},
     onSaveMorning: (List<RitualItem>, Int, Int) -> Unit = { _, _, _ -> },
-    onAddTask: (LocalDate, Int, String) -> Unit = { _, _, _ -> },
-    onToggleTask: (Long, Boolean) -> Unit = { _, _ -> }
+    onAddTask: (LocalDate, Int, String, String) -> Unit = { _, _, _, _ -> },
+    onPlaceTask: (Long, LocalDate, Int) -> Unit = { _, _, _ -> },
+    onToggleTask: (Long, Boolean) -> Unit = { _, _ -> },
+    onUpdateTask: (CalendarEntry, String, String) -> Unit = { _, _, _ -> },
+    onCommentTask: (Long, String) -> Unit = { _, _ -> },
+    dayReport: Long? = null,
+    onDismissReport: () -> Unit = {},
+    redStars: Set<Long> = emptySet(),
 ) {
     var tab by remember {
         mutableStateOf(
             when {
                 openChart -> AppTab.Chart
-                DayPlan.openTicks.value > 0 -> AppTab.Day
-                else -> AppTab.Food
+                else -> AppTab.Day
             }
         )
     }
     val openDay by DayPlan.openTicks.collectAsState()
     LaunchedEffect(openDay) {
         if (openDay > 0) tab = AppTab.Day
+    }
+    LaunchedEffect(dayReport) {
+        if (dayReport != null) tab = AppTab.Day
     }
     var day by remember { mutableStateOf(LocalDate.now()) }
     var showAdd by remember { mutableStateOf(false) }
@@ -427,6 +455,9 @@ private fun CalorieScaffold(
     val bodyKg = (weighIns.maxByOrNull { it.weighedAt }?.tenths ?: startWeight) / 10.0
     val earliest = today.minusYears(1)
     val shownDays = chartDays(chartRange, today, entries)
+    val starred = remember(entries, workouts, goalHistory, starRules, goal) {
+        starDates(entries, workouts, goalHistory, starRules, goal)
+    }
 
     LaunchedEffect(chartRange) {
         if (day != today && shownDays.none { it.date == day } && shownDays.isNotEmpty()) {
@@ -473,7 +504,7 @@ private fun CalorieScaffold(
                         showAdd = true
                     }
                 },
-                modifier = Modifier.padding(padding)
+                modifier = Modifier.padding(padding).consumeWindowInsets(padding)
             )
         } else if (showWeight) {
             WeightScreen(
@@ -484,7 +515,7 @@ private fun CalorieScaffold(
                 onLog = onLogWeight,
                 onDelete = onDeleteWeight,
                 onAnchors = onWeightAnchors,
-                modifier = Modifier.padding(padding)
+                modifier = Modifier.padding(padding).consumeWindowInsets(padding)
             )
         } else if (showSettings) {
             SettingsScreen(
@@ -518,7 +549,7 @@ private fun CalorieScaffold(
                 onImport = {
                     openFile.launch(arrayOf("application/json", "text/plain", "*/*"))
                 },
-                modifier = Modifier.padding(padding)
+                modifier = Modifier.padding(padding).consumeWindowInsets(padding)
             )
             pendingImport?.let { backup ->
                 AlertDialog(
@@ -563,37 +594,41 @@ private fun CalorieScaffold(
                 onDeleteFavorite = onDeleteFavorite,
                 goal = goal,
                 workouts = workouts.filter { it.doneOn() == day },
-                modifier = Modifier.padding(padding)
+                modifier = Modifier.padding(padding).consumeWindowInsets(padding)
             )
 
             AppTab.Day -> DayScreen(
                 entries = calendarEntries,
                 morning = morning,
                 phase = dayPhase,
-                colorful = colorfulDay,
                 onStart = onStartMorning,
                 onFinishDay = onFinishDay,
                 onFinishSecond = onFinishSecond,
+                onRestartDay = onRestartDay,
                 onSync = onSyncDay,
-                onToggleLook = onToggleLook,
+                onToggleRoutine = onToggleRoutine,
                 onSaveMorning = onSaveMorning,
                 onAddTask = onAddTask,
+                onPlaceTask = onPlaceTask,
                 onToggleTask = onToggleTask,
+                onUpdateTask = onUpdateTask,
+                onCommentTask = onCommentTask,
+                reportDay = dayReport?.let { LocalDate.ofEpochDay(it) },
+                onDismissReport = onDismissReport,
                 onDeleteTask = onDeleteTask,
-                modifier = Modifier.padding(padding)
+                bodyKg = bodyKg,
+                modifier = Modifier.padding(padding).consumeWindowInsets(padding)
             )
 
             AppTab.Diary -> CalendarScreen(
                 entries = calendarEntries,
                 monthNotes = monthNotes,
-                food = entries,
-                workouts = workouts,
-                goalHistory = goalHistory,
-                starRules = starRules,
-                goal = goal,
+                starred = starred,
+                redStars = redStars.map { LocalDate.ofEpochDay(it) }.toSet(),
                 onSaveDay = onSaveCalendarDay,
                 onSaveMonth = onSaveMonthNote,
-                modifier = Modifier.padding(padding)
+                bottomInset = padding.calculateBottomPadding(),
+                modifier = Modifier.padding(padding).consumeWindowInsets(padding)
             )
 
             AppTab.Workout -> WorkoutScreen(
@@ -607,7 +642,7 @@ private fun CalorieScaffold(
                 onAdd = { showWorkoutAdd = true },
                 onDelete = onDeleteWorkout,
                 onUpdate = onUpdateWorkout,
-                modifier = Modifier.padding(padding)
+                modifier = Modifier.padding(padding).consumeWindowInsets(padding)
             )
 
             AppTab.Chart -> ChartScreen(
@@ -622,11 +657,10 @@ private fun CalorieScaffold(
                 onOpenSettings = { showSettings = true },
                 onOpenWeight = { showWeight = true },
                 goal = goal,
-                goalHistory = goalHistory,
-                starRules = starRules,
+                starred = starred,
                 entries = entries,
                 workouts = workouts,
-                modifier = Modifier.padding(padding)
+                modifier = Modifier.padding(padding).consumeWindowInsets(padding)
             )
         }
     }
@@ -709,6 +743,14 @@ private fun CalorieScaffold(
                     chartRange = ChartRange.LastHalfYear
                     showRange = false
                 },
+                onYear = {
+                    chartRange = ChartRange.LastYear
+                    showRange = false
+                },
+                onAllTime = {
+                    chartRange = ChartRange.AllTime
+                    showRange = false
+                },
                 onCustom = {
                     if (chartRange !is ChartRange.Months) {
                         val months = availableMonths(entries, today, workouts.map { it.doneOn() })
@@ -727,49 +769,115 @@ private fun CalorieScaffold(
     }
 }
 
+private val BarBlack = Color(0xFF000000)
+private val BarFace = Color(0xFF2A2A2A)
+private val BarInk = Color(0xFFF4F4F4)
+private val BarWhite = Color(0xFFFFFFFF)
+private val BarLip = Color(0xFFC21862)
+private val BarWall = 8.dp
+private val BarPress = 6.dp
+private val BarWallShape = RoundedCornerShape(
+    topStart = 18.dp,
+    topEnd = 18.dp,
+    bottomStart = BarWall,
+    bottomEnd = BarWall
+)
+
 @Composable
 private fun AppBottomBar(selected: AppTab, onSelect: (AppTab) -> Unit) {
-    Column(Modifier.background(MaterialTheme.colorScheme.background)) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-        Row(
-            modifier = Modifier
-                .navigationBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 12.dp)
-                .fillMaxWidth()
-                .height(52.dp)
-                .clip(RoundedCornerShape(26.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .padding(4.dp)
-        ) {
-            AppTab.entries.forEach { tab ->
-                val isSelected = tab == selected
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(
-                            if (isSelected) MaterialTheme.colorScheme.inverseSurface
-                            else MaterialTheme.colorScheme.surfaceVariant
-                        )
-                        .clickable { onSelect(tab) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = tab.label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.inverseOnSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+    val tabs = AppTab.entries
+    var pressing by remember { mutableStateOf<AppTab?>(null) }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(BarBlack)
+            .navigationBarsPadding()
+            .padding(horizontal = 8.dp, vertical = 8.dp)
+    ) {
+        Box(Modifier.fillMaxWidth().padding(bottom = BarWall)) {
+            Row(
+                Modifier
+                    .matchParentSize()
+                    .offset(y = BarWall)
+                    .clip(BarWallShape)
+            ) {
+                tabs.forEach { tab ->
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .background(if (tab == selected || tab == pressing) BarLip else BarWhite)
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth()) {
+                tabs.forEachIndexed { index, tab ->
+                    BarSlice(
+                        label = tab.label,
+                        selected = tab == selected,
+                        first = index == 0,
+                        last = index == tabs.lastIndex,
+                        onPress = { pressing = tab },
+                        onRelease = { pressing = null },
+                        onClick = { onSelect(tab) }
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RowScope.BarSlice(
+    label: String,
+    selected: Boolean,
+    first: Boolean,
+    last: Boolean,
+    onPress: () -> Unit,
+    onRelease: () -> Unit,
+    onClick: () -> Unit
+) {
+    val view = LocalView.current
+    val click by rememberUpdatedState(onClick)
+    val press by rememberUpdatedState(onPress)
+    val release by rememberUpdatedState(onRelease)
+    var held by remember { mutableStateOf(false) }
+    val drop by animateDpAsState(if (held || selected) BarPress else 0.dp, tween(160), label = "tab-press")
+    val shape = RoundedCornerShape(
+        topStart = if (first) 18.dp else 0.dp,
+        topEnd = if (last) 18.dp else 0.dp
+    )
+    Box(
+        Modifier
+            .weight(1f)
+            .offset(y = drop)
+            .clip(shape)
+            .background(BarFace)
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    held = true
+                    press()
+                    try {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        val inside = tryAwaitRelease()
+                        if (inside) click()
+                    } finally {
+                        held = false
+                        release()
+                    }
+                })
+            }
+            .padding(vertical = 8.dp, horizontal = 2.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = BarInk,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 
@@ -778,18 +886,20 @@ private fun AppBottomBar(selected: AppTab, onSelect: (AppTab) -> Unit) {
 fun FullScreenAddSheet(
     onDismiss: () -> Unit,
     fromTop: Boolean = false,
+    color: Color? = null,
+    instant: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val screenPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
     val hidden = if (fromTop) -screenPx else screenPx
-    val offsetY = remember { Animatable(if (fromTop) 0f else hidden) }
+    val offsetY = remember { Animatable(if (instant || fromTop) 0f else hidden) }
     val drags = remember { Channel<Float>(Channel.UNLIMITED) }
     var closing by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        if (!fromTop) offsetY.animateTo(0f, tween(280))
+        if (!fromTop && !instant) offsetY.animateTo(0f, tween(280))
     }
     LaunchedEffect(drags) {
         for (delta in drags) {
@@ -803,7 +913,7 @@ fun FullScreenAddSheet(
         if (closing) return
         closing = true
         scope.launch {
-            offsetY.animateTo(hidden, tween(180))
+            if (!instant) offsetY.animateTo(hidden, tween(180))
             onDismiss()
         }
     }
@@ -819,8 +929,8 @@ fun FullScreenAddSheet(
                     val y = if (fromTop) raw.coerceAtMost(0) else raw.coerceAtLeast(0)
                     IntOffset(0, y)
                 },
-            color = MaterialTheme.colorScheme.background,
-            contentColor = MaterialTheme.colorScheme.onBackground
+            color = color ?: MaterialTheme.colorScheme.background,
+            contentColor = if (color == null) MaterialTheme.colorScheme.onBackground else Color.White
         ) {
         Column(
             Modifier
@@ -850,7 +960,7 @@ private fun ColumnScope.SheetHandle(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (fromTop) Modifier.navigationBarsPadding() else Modifier)
-            .height(48.dp)
+            .height(28.dp)
             .pointerInput(closing, fromTop) {
                 detectVerticalDragGestures(
                     onDragCancel = {
@@ -871,9 +981,16 @@ private fun ColumnScope.SheetHandle(
                     }
                 )
             },
-        contentAlignment = Alignment.Center
+        contentAlignment = if (fromTop) Alignment.BottomCenter else Alignment.TopCenter
     ) {
-        BottomSheetDefaults.DragHandle()
+        Box(
+            Modifier
+                .padding(top = if (fromTop) 0.dp else 6.dp, bottom = if (fromTop) 6.dp else 0.dp)
+                .width(40.dp)
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Color(0xFF8A8A8A))
+        )
     }
 }
 
@@ -1540,6 +1657,8 @@ private fun RangeSheet(
     onLast30: () -> Unit,
     onQuarter: () -> Unit,
     onHalfYear: () -> Unit,
+    onYear: () -> Unit,
+    onAllTime: () -> Unit,
     onCustom: () -> Unit,
     onToggleMonth: (YearMonth) -> Unit
 ) {
@@ -1556,6 +1675,8 @@ private fun RangeSheet(
         RangeOption("Последний месяц", range is ChartRange.Last30, onLast30)
         RangeOption("Последний квартал", range is ChartRange.LastQuarter, onQuarter)
         RangeOption("Полгода", range is ChartRange.LastHalfYear, onHalfYear)
+        RangeOption("Год", range is ChartRange.LastYear, onYear)
+        RangeOption("Всё время", range is ChartRange.AllTime, onAllTime)
         RangeOption("Выбранный период", range is ChartRange.Months, onCustom)
         if (range is ChartRange.Months) {
             Spacer(Modifier.height(8.dp))

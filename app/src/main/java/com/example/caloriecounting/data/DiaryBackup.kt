@@ -105,7 +105,13 @@ object DiaryBackupCodec {
                     .put("notify", item.notify)
                     .put("minute", item.minute)
                     .put("block", item.block)
+                    .put("origin", item.origin)
                     .put("done", item.done)
+                    .put("doneAt", item.doneAt)
+                    .put("state", item.state)
+                    .put("detail", item.detail)
+                    .put("comment", item.comment)
+                    .put("postponed", item.postponed)
             )
         }
         val months = JSONArray()
@@ -329,7 +335,24 @@ object DiaryBackupCodec {
             val color = item.optInt("color", -1)
             if (day == Long.MIN_VALUE || text.isBlank() || color !in 0..9) return null
             val minute = item.optInt("minute", DefaultNotifyMinute)
-            val block = item.optInt("block", TaskDay)
+            val rawBlock = item.optInt("block", TaskDay)
+            val block = when (rawBlock) {
+                TaskSleep -> TaskSleep
+                TaskBacklog -> TaskBacklog
+                else -> TaskDay
+            }
+            val rawState = item.optInt("state", TaskLive)
+            val state = when (rawState) {
+                TaskKept -> TaskKept
+                TaskDeleted -> TaskDeleted
+                else -> TaskLive
+            }
+            val rawOrigin = item.optInt("origin", block)
+            val origin = when (rawOrigin) {
+                TaskSleep -> TaskSleep
+                TaskBacklog -> TaskBacklog
+                else -> TaskDay
+            }
             add(
                 CalendarEntry(
                     day = day,
@@ -337,8 +360,14 @@ object DiaryBackupCodec {
                     color = color,
                     notify = item.optBoolean("notify"),
                     minute = if (minute in 0..1439) minute else DefaultNotifyMinute,
-                    block = if (block == TaskSleep) TaskSleep else TaskDay,
-                    done = item.optBoolean("done")
+                    block = block,
+                    origin = origin,
+                    done = item.optBoolean("done"),
+                    doneAt = item.optLong("doneAt", 0L).coerceAtLeast(0L),
+                    state = state,
+                    detail = item.optString("detail").trim().take(400),
+                    comment = item.optString("comment").trim().take(400),
+                    postponed = item.optLong("postponed", 0L).coerceAtLeast(0L)
                 )
             )
         }

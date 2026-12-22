@@ -40,7 +40,7 @@ interface EntryDao {
 
 @Database(
     entities = [FoodEntry::class, Favorite::class, Workout::class, WeighIn::class, BarcodeFood::class, WorkoutType::class, CalendarEntry::class, MonthNote::class],
-    version = 9,
+    version = 14,
     exportSchema = false
 )
 abstract class CalorieDatabase : RoomDatabase() {
@@ -78,7 +78,12 @@ abstract class CalorieDatabase : RoomDatabase() {
                     MIGRATION_5_6,
                     MIGRATION_6_7,
                     MIGRATION_7_8,
-                    MIGRATION_8_9
+                    MIGRATION_8_9,
+                    MIGRATION_9_10,
+                    MIGRATION_10_11,
+                    MIGRATION_11_12,
+                    MIGRATION_12_13,
+                    MIGRATION_13_14
                 ).build().also { instance = it }
             }
         }
@@ -109,6 +114,38 @@ private val MIGRATION_2_3 = object : Migration(2, 3) {
                 "`sets` INTEGER NOT NULL, " +
                 "`doneAt` INTEGER NOT NULL)"
         )
+    }
+}
+
+private val MIGRATION_13_14 = object : Migration(13, 14) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `calendar_entries` ADD COLUMN `postponed` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+private val MIGRATION_12_13 = object : Migration(12, 13) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `calendar_entries` ADD COLUMN `doneAt` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+private val MIGRATION_11_12 = object : Migration(11, 12) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `calendar_entries` ADD COLUMN `comment` TEXT NOT NULL DEFAULT ''")
+    }
+}
+
+private val MIGRATION_10_11 = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `calendar_entries` ADD COLUMN `state` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `calendar_entries` ADD COLUMN `origin` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("UPDATE `calendar_entries` SET `origin` = `block`")
+    }
+}
+
+private val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `calendar_entries` ADD COLUMN `detail` TEXT NOT NULL DEFAULT ''")
     }
 }
 

@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -82,6 +84,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -91,6 +94,7 @@ import com.example.caloriecounting.data.CalendarEntry
 import com.example.caloriecounting.data.DayDraft
 import com.example.caloriecounting.data.MonthNote
 import com.example.caloriecounting.data.TaskDay
+import com.example.caloriecounting.data.TaskLive
 import com.example.caloriecounting.data.TaskSleep
 import com.example.caloriecounting.data.formatMinute
 import java.time.DayOfWeek
@@ -124,25 +128,18 @@ val DiaryPalette = listOf(
 fun CalendarScreen(
     entries: List<CalendarEntry>,
     monthNotes: List<MonthNote>,
-    food: List<FoodEntry> = emptyList(),
-    workouts: List<Workout> = emptyList(),
-    goalHistory: List<GoalMark> = emptyList(),
-    starRules: StarRules = StarRules(),
-    goal: Int = DefaultDailyGoal,
+    starred: Set<LocalDate> = emptySet(),
+    redStars: Set<LocalDate> = emptySet(),
     onSaveDay: (LocalDate, List<DayDraft>) -> Unit,
     onSaveMonth: (YearMonth, String) -> Unit,
+    bottomInset: Dp = 0.dp,
     modifier: Modifier = Modifier,
     today: LocalDate = LocalDate.now()
 ) {
     val lines = remember(today) { calendarLines(today) }
-    val byDay = remember(entries) { entries.groupBy { it.day } }
+    val byDay = remember(entries) { entries.filter { it.state == TaskLive }.groupBy { it.day } }
     val notesByMonth = remember(monthNotes) { monthNotes.associateBy { it.month } }
-    val starred = remember(food, workouts, goalHistory, starRules, goal) {
-        starDates(food, workouts, goalHistory, starRules, goal)
-    }
-    val starsByMonth = remember(starred) {
-        starred.groupBy { YearMonth.from(it) }.mapValues { (_, days) -> days.map { it.dayOfMonth }.sorted() }
-    }
+    val starsByMonth = remember(starred, redStars) { monthStars(starred, redStars) }
     var dayOpen by remember { mutableStateOf<LocalDate?>(null) }
     var monthsOpen by remember { mutableStateOf(false) }
     var monthOpen by remember { mutableStateOf<YearMonth?>(null) }
@@ -198,6 +195,7 @@ fun CalendarScreen(
                                 today = today,
                                 byDay = byDay,
                                 starred = starred,
+                                redStars = redStars,
                                 onDay = { dayOpen = it }
                             )
                         }
@@ -239,6 +237,7 @@ fun CalendarScreen(
         DaySheet(
             day = day,
             entries = byDay[day.toEpochDay()].orEmpty(),
+            bottomInset = bottomInset,
             onSave = {
                 onSaveDay(day, it)
                 dayOpen = null
@@ -300,6 +299,7 @@ private fun WeekRow(
     today: LocalDate,
     byDay: Map<Long, List<CalendarEntry>>,
     starred: Set<LocalDate>,
+    redStars: Set<LocalDate>,
     onDay: (LocalDate) -> Unit
 ) {
     Row(
@@ -328,6 +328,7 @@ private fun WeekRow(
                         today = shown == today,
                         past = shown.isBefore(today),
                         starred = shown in starred,
+                        red = shown in redStars,
                         colors = byDay[shown.toEpochDay()].orEmpty().map {
                             DiaryPalette[it.color.coerceIn(0, DiaryPalette.lastIndex)]
                         }
@@ -339,7 +340,14 @@ private fun WeekRow(
 }
 
 @Composable
-private fun DayMark(number: String, today: Boolean, past: Boolean, starred: Boolean, colors: List<Color>) {
+private fun DayMark(
+    number: String,
+    today: Boolean,
+    past: Boolean,
+    starred: Boolean,
+    red: Boolean,
+    colors: List<Color>
+) {
     val numberColor = if (past) {
         MaterialTheme.colorScheme.onSurfaceVariant
     } else {
@@ -394,15 +402,15 @@ private fun DayMark(number: String, today: Boolean, past: Boolean, starred: Bool
                 color = numberColor
             )
         }
-        if (starred) {
+        if (red || starred) {
             Canvas(
                 Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 1.dp, end = 1.dp)
                     .size(13.dp)
-                    .semantics { contentDescription = "Звёздный день" }
+                    .semantics { contentDescription = if (red) "Красная звезда" else "Звёздный день" }
             ) {
-                drawPath(starPath(size.width, size.height), StarYellow)
+                drawPath(starPath(size.width, size.height), if (red) StarRed else StarYellow)
             }
         }
     }
@@ -412,13 +420,14 @@ private fun DayMark(number: String, today: Boolean, past: Boolean, starred: Bool
 private fun DaySheet(
     day: LocalDate,
     entries: List<CalendarEntry>,
+    bottomInset: Dp,
     onSave: (List<DayDraft>) -> Unit
 ) {
     val context = LocalContext.current
     var drafts by remember(day) {
         mutableStateOf(
             entries.map {
-                DayDraft(it.id, it.text, it.color, it.notify, it.minute, it.block, it.done)
+                DayDraft(it.id, it.text, it.color, it.notify, it.minute, it.block, it.done, it.detail)
             }.ifEmpty { listOf(DayDraft()) }
         )
     }
@@ -437,6 +446,8 @@ private fun DaySheet(
         }
     }
     val fieldColors = calorieFieldColors()
+    val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val aboveBar = if (keyboardOpen) 0.dp else bottomInset
     val focus = LocalFocusManager.current
     val outsideTap = remember { MutableInteractionSource() }
     var wiggling by remember(day) { mutableStateOf(false) }
@@ -506,6 +517,20 @@ private fun DaySheet(
                                 modifier = Modifier.fillMaxWidth(),
                                 label = { Text("Запись") },
                                 minLines = 2,
+                                shape = RoundedCornerShape(16.dp),
+                                colors = fieldColors
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = draft.detail,
+                                onValueChange = { typed ->
+                                    drafts = drafts.mapIndexed { item, current ->
+                                        if (item == index) current.copy(detail = typed.take(400)) else current
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Описание") },
+                                singleLine = true,
                                 shape = RoundedCornerShape(16.dp),
                                 colors = fieldColors
                             )
@@ -676,8 +701,7 @@ private fun DaySheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .padding(top = 8.dp, bottom = 16.dp)
-                    .navigationBarsPadding()
+                    .padding(top = 8.dp, bottom = 16.dp + aboveBar)
                     .height(52.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -709,7 +733,7 @@ private fun DaySheet(
 private fun MonthListSheet(
     months: List<YearMonth>,
     notes: Map<String, MonthNote>,
-    stars: Map<YearMonth, List<Int>>,
+    stars: Map<YearMonth, List<DayStar>>,
     onMonth: (YearMonth) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -759,7 +783,7 @@ private fun MonthListSheet(
 private fun MonthNoteSheet(
     month: YearMonth,
     initial: String,
-    starDays: List<Int>,
+    starDays: List<DayStar>,
     onSave: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -903,10 +927,20 @@ private fun calendarLines(today: LocalDate): List<CalendarLine> {
 }
 
 private val StarYellow = Color(0xFFF5C518)
+private val StarRed = Color(0xFFFF3B30)
+
+private data class DayStar(val day: Int, val red: Boolean)
+
+private fun monthStars(yellow: Set<LocalDate>, red: Set<LocalDate>): Map<YearMonth, List<DayStar>> =
+    (yellow + red).groupBy { YearMonth.from(it) }.mapValues { (month, dates) ->
+        dates.map { it.dayOfMonth }.distinct().sorted().map { day ->
+            DayStar(day, month.atDay(day) in red)
+        }
+    }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RowScope.MonthStarRow(days: List<Int>) {
+private fun RowScope.MonthStarRow(days: List<DayStar>) {
     if (days.isEmpty()) return
     Spacer(Modifier.size(8.dp))
     FlowRow(
@@ -914,12 +948,12 @@ private fun RowScope.MonthStarRow(days: List<Int>) {
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        days.forEach { day -> NumberedStar(day) }
+        days.forEach { day -> NumberedStar(day.day, day.red) }
     }
 }
 
 @Composable
-private fun NumberedStar(day: Int) {
+private fun NumberedStar(day: Int, red: Boolean) {
     Box(
         Modifier
             .size(26.dp)
@@ -927,7 +961,7 @@ private fun NumberedStar(day: Int) {
         contentAlignment = Alignment.Center
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            drawPath(starPath(size.width, size.height), StarYellow)
+            drawPath(starPath(size.width, size.height), if (red) StarRed else StarYellow)
         }
         Text(
             text = day.toString(),
@@ -978,7 +1012,7 @@ private fun pastMonths(
         if (month.isBefore(current) && month.isBefore(oldest)) oldest = month
     }
     val months = mutableListOf<YearMonth>()
-    var cursor = current.minusMonths(1)
+    var cursor = current
     while (!cursor.isBefore(oldest)) {
         months += cursor
         cursor = cursor.minusMonths(1)

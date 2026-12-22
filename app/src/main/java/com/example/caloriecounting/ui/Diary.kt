@@ -51,8 +51,11 @@ fun LocalDate.weekdayLabel(today: LocalDate = LocalDate.now()): String {
 
 fun LocalDate.monthDayLabel(): String = format(monthDayFormat)
 
+fun LocalDate.fullDateLabel(): String = format(fullDateFormat)
+
 private val weekdayFormat = DateTimeFormatter.ofPattern("EEEE", Locale("ru"))
 private val monthDayFormat = DateTimeFormatter.ofPattern("d MMMM", Locale("ru"))
+private val fullDateFormat = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale("ru"))
 private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 
 private data class Meal(val hour: Int, val minute: Int, val name: String, val kcal: Int)

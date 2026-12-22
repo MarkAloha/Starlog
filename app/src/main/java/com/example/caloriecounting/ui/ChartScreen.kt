@@ -70,8 +70,7 @@ fun ChartScreen(
     onOpenSettings: () -> Unit,
     onOpenWeight: () -> Unit,
     goal: Int,
-    goalHistory: List<GoalMark> = emptyList(),
-    starRules: StarRules = StarRules(),
+    starred: Set<LocalDate> = emptySet(),
     entries: List<FoodEntry> = emptyList(),
     workouts: List<Workout> = emptyList(),
     modifier: Modifier = Modifier
@@ -92,11 +91,6 @@ fun ChartScreen(
     val average = counted.map { it.kcal }.average().takeUnless { counted.isEmpty() }?.roundToInt()
     val selected = plotted.firstOrNull { it.date == selectedDay } ?: plotted.lastOrNull()
     val safeGoal = goal.coerceAtLeast(1)
-    val starred = remember(days, entries, workouts, safeGoal, goalHistory, starRules) {
-        days.map { it.date }.filter { date ->
-            earnedStar(date, entries, workouts, limitOn(date, goalHistory, safeGoal), starRules)
-        }.toSet()
-    }
     val maxScale = maxOf(safeGoal, plotted.maxOfOrNull { it.kcal.coerceAtLeast(0) } ?: 0).coerceAtLeast(1)
     val countedSum = counted.sumOf { it.kcal }
     val balance = countedSum - safeGoal * counted.size

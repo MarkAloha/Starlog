@@ -1,6 +1,7 @@
 package com.example.caloriecounting.ui
 
 import androidx.compose.ui.graphics.Color
+import com.example.caloriecounting.data.RitualItem
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import org.json.JSONArray
@@ -130,6 +131,61 @@ fun List<CustomField>.sessionKcal(): Int =
 
 fun List<CustomField>.sessionMinutes(): Int =
     firstOrNull { it.label.lowercase().contains("мин") }?.value?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+
+data class BuiltWorkout(val minutes: Int, val kcal: Int, val amount: Int, val sets: Int)
+
+fun measureWorkout(
+    kind: WorkoutKind,
+    minutes: Int,
+    kcal: Int,
+    amount: Int,
+    sets: Int,
+    bodyKg: Double
+): BuiltWorkout? {
+    fun positive(value: Int) = value.takeIf { it > 0 }
+    return when (kind) {
+        WorkoutKind.Elliptical -> {
+            val taken = positive(minutes) ?: return null
+            val burned = positive(kcal) ?: return null
+            BuiltWorkout(taken, burned, 0, 0)
+        }
+        WorkoutKind.Walk -> {
+            val taken = positive(minutes) ?: return null
+            BuiltWorkout(taken, WorkoutMath.walkKcal(taken, bodyKg), 0, 0)
+        }
+        WorkoutKind.Pushups -> {
+            val reps = positive(amount) ?: return null
+            BuiltWorkout(WorkoutMath.pushupMinutes(reps), WorkoutMath.pushupKcal(reps, bodyKg), reps, 0)
+        }
+        WorkoutKind.Pullups -> {
+            val reps = positive(amount) ?: return null
+            BuiltWorkout(WorkoutMath.pullupMinutes(reps), WorkoutMath.pullupKcal(reps, bodyKg), reps, 0)
+        }
+        WorkoutKind.Dumbbell -> {
+            val takenSets = positive(sets) ?: return null
+            val reps = positive(amount) ?: return null
+            BuiltWorkout(
+                WorkoutMath.curlMinutes(takenSets, reps),
+                WorkoutMath.curlKcal(takenSets, reps, bodyKg),
+                reps,
+                takenSets
+            )
+        }
+        WorkoutKind.Reading -> {
+            val pages = positive(amount) ?: return null
+            BuiltWorkout(WorkoutMath.readingMinutes(pages), WorkoutMath.readingKcal(pages, bodyKg), pages, 0)
+        }
+    }
+}
+
+fun routinePlans(items: List<RitualItem>, checked: Boolean, bodyKg: Double): List<Pair<RitualItem, BuiltWorkout>> {
+    if (!checked) return emptyList()
+    return items.mapNotNull { item ->
+        val kind = WorkoutKind.entries.firstOrNull { it.key == item.workout } ?: return@mapNotNull null
+        val built = measureWorkout(kind, item.minutes, item.kcal, item.amount, item.sets, bodyKg) ?: return@mapNotNull null
+        item to built
+    }
+}
 
 object WorkoutMath {
     private const val DefaultBodyKg = 70.0

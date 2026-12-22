@@ -1,6 +1,7 @@
 package com.example.caloriecounting.data
 
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 const val EveningHour = 18
 const val DefaultMorningMinute = 8 * 60
@@ -13,7 +14,24 @@ private val shortWeekdays = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб
 fun LocalDate.shortWeekday(): String = shortWeekdays[dayOfWeek.value - 1]
 
 fun dayTasks(entries: List<CalendarEntry>, day: Long): List<CalendarEntry> =
-    entries.filter { it.day == day && it.block == TaskDay }
+    entries.filter { it.day == day && it.origin == TaskDay && it.state != TaskDeleted }
+
+fun stageWasGreen(tasks: List<CalendarEntry>): Boolean =
+    tasks.isNotEmpty() && tasks.all { it.done }
+
+fun earnsRedStar(
+    firstHad: Boolean,
+    firstGreen: Boolean,
+    secondHad: Boolean,
+    secondGreen: Boolean,
+    routine: Boolean,
+    anyDone: Boolean
+): Boolean {
+    if (firstHad && !firstGreen) return false
+    if (secondHad && !secondGreen) return false
+    if (firstGreen && secondGreen) return true
+    return routine && anyDone
+}
 
 fun dayClosed(entries: List<CalendarEntry>, day: Long): Boolean {
     val tasks = dayTasks(entries, day)
@@ -61,6 +79,35 @@ fun widgetPrompt(
     !started || !ritualDone -> "Начать день?"
     todayClosed -> "День закрыт"
     else -> "Задания на день"
+}
+
+data class StageClose(val day: Long, val block: Int, val next: Int)
+
+sealed class TaskShift {
+    data object Stay : TaskShift()
+    data object Archive : TaskShift()
+    data class Move(val block: Int) : TaskShift()
+}
+
+fun stageDay(now: LocalDateTime): LocalDate =
+    if (now.hour >= 7) now.toLocalDate() else now.toLocalDate().minusDays(1)
+
+fun taskShift(task: CalendarEntry, now: LocalDateTime, close: StageClose? = null): TaskShift {
+    if (task.state != TaskLive) return TaskShift.Stay
+    if (close != null && task.day == close.day && task.block == close.block) {
+        return if (task.done) TaskShift.Archive else TaskShift.Move(close.next)
+    }
+    if (task.block == TaskBacklog) return TaskShift.Stay
+    val cycle = stageDay(now)
+    val cycleEpoch = cycle.toEpochDay()
+    if (task.day < cycleEpoch) {
+        return if (task.done) TaskShift.Archive else TaskShift.Move(TaskBacklog)
+    }
+    val evening = cycle.atTime(EveningHour, 0)
+    if (task.day == cycleEpoch && task.block == TaskDay && !now.isBefore(evening)) {
+        return if (task.done) TaskShift.Archive else TaskShift.Move(TaskSleep)
+    }
+    return TaskShift.Stay
 }
 
 fun formatMinute(minute: Int): String {
