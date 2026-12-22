@@ -58,13 +58,12 @@ object DayWidget {
         val prefs = context.getSharedPreferences("calorie", Context.MODE_PRIVATE)
         val plan = DayPlan.read(prefs)
         val now = LocalDateTime.now()
-        val today = now.toLocalDate()
+        val today = stageDay(now)
         val tomorrow = today.plusDays(1)
         val entries = runBlocking { CalorieDatabase.get(context).calendarDao().all() }
         val epoch = today.toEpochDay()
-        val checked = if (plan.checkDay == epoch) plan.checkedIds else emptySet()
-        val started = plan.startedDay == epoch
-        val ritualDone = started && plan.items.all { it.id in checked }
+        val started = plan.startedDay == today.toEpochDay() || plan.startedDay == now.toLocalDate().toEpochDay()
+        val ritualDone = started && routineComplete(plan.items, plan.checkDay, plan.checkedIds, epoch)
         val views = RemoteViews(context.packageName, R.layout.day_widget)
         views.setTextViewText(R.id.day_widget_streak, daysLabel(streakCount(entries, today)))
         views.setTextViewText(

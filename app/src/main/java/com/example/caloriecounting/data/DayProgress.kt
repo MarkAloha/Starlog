@@ -19,6 +19,21 @@ fun dayTasks(entries: List<CalendarEntry>, day: Long): List<CalendarEntry> =
 fun stageWasGreen(tasks: List<CalendarEntry>): Boolean =
     tasks.isNotEmpty() && tasks.all { it.done }
 
+fun routineChecks(checkDay: Long, checkedIds: Set<Long>, day: Long): Set<Long> =
+    if (checkDay == day) checkedIds else emptySet()
+
+fun routineComplete(
+    items: List<RitualItem>,
+    checkDay: Long,
+    checkedIds: Set<Long>,
+    day: Long
+): Boolean {
+    val live = items.filter { it.text.isNotBlank() }
+    if (live.isEmpty()) return false
+    val checked = routineChecks(checkDay, checkedIds, day)
+    return live.all { it.id in checked }
+}
+
 fun earnsRedStar(
     firstHad: Boolean,
     firstGreen: Boolean,

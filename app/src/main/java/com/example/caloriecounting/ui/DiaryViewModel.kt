@@ -30,6 +30,7 @@ import com.example.caloriecounting.data.TaskLive
 import com.example.caloriecounting.data.TaskSleep
 import com.example.caloriecounting.data.TaskShift
 import com.example.caloriecounting.data.earnsRedStar
+import com.example.caloriecounting.data.routineComplete
 import com.example.caloriecounting.data.stageWasGreen
 import com.example.caloriecounting.data.stageDay
 import com.example.caloriecounting.data.taskShift
@@ -239,9 +240,27 @@ class DiaryViewModel(
     fun toggleRoutine() {
         val today = stageDay(LocalDateTime.now()).toEpochDay()
         val current = morningState.value
-        val next = current.copy(routineDoneDay = if (current.routineDoneDay == today) Long.MIN_VALUE else today)
+        val ids = current.items.filter { it.text.isNotBlank() }.map { it.id }.toSet()
+        val complete = routineComplete(current.items, current.checkDay, current.checkedIds, today)
+        val next = if (complete) {
+            current.copy(
+                checkDay = today,
+                checkedIds = emptySet(),
+                routineDoneDay = Long.MIN_VALUE
+            )
+        } else {
+            current.copy(
+                checkDay = today,
+                checkedIds = ids,
+                routineDoneDay = if (ids.isEmpty()) Long.MIN_VALUE else today
+            )
+        }
         morningState.value = next
         DayPlan.write(prefs, next)
+        if (!complete && ids.isNotEmpty()) {
+            viewModelScope.launch(Dispatchers.IO) { applyRoutine(stageDay(LocalDateTime.now())) }
+        }
+        DayWidget.refresh(appContext)
     }
 
     fun toggleTask(id: Long, done: Boolean) {
@@ -311,7 +330,12 @@ class DiaryViewModel(
                 if (before.phase == PhaseSleep) offerReport(day.minusDays(1).toEpochDay())
                 day.minusDays(1)
             }
-            after.phase == PhaseSleep && morningState.value.routineAppliedDay != day.toEpochDay() -> day
+            after.phase == PhaseSleep && routineComplete(
+                morningState.value.items,
+                morningState.value.checkDay,
+                morningState.value.checkedIds,
+                day.toEpochDay()
+            ) && morningState.value.routineAppliedDay != day.toEpochDay() -> day
             else -> null
         }
         if (due != null) viewModelScope.launch(Dispatchers.IO) { applyRoutine(due) }
@@ -345,11 +369,14 @@ class DiaryViewModel(
         routineLock.withLock {
             val plan = morningState.value
             if (plan.routineAppliedDay == day.toEpochDay()) return
-            val checked = plan.routineDoneDay == day.toEpochDay()
-            val marked = plan.copy(routineAppliedDay = day.toEpochDay())
+            val checked = routineComplete(plan.items, plan.checkDay, plan.checkedIds, day.toEpochDay())
+            if (!checked) return
+            val marked = plan.copy(
+                routineAppliedDay = day.toEpochDay(),
+                routineDoneDay = day.toEpochDay()
+            )
             morningState.value = marked
             DayPlan.write(prefs, marked)
-            if (!checked) return
             val tenths = weighInsDao.latest()?.tenths ?: startWeightState.value
             val kg = tenths / 10.0
             val zone = ZoneId.systemDefault()
@@ -378,6 +405,7 @@ class DiaryViewModel(
         offerReport(day.toEpochDay())
         saveSession(DaySession(PhaseHold, System.currentTimeMillis()))
         viewModelScope.launch(Dispatchers.IO) {
+            applyRoutine(day)
             noteSecondStage(day.toEpochDay())
             rollTasks(now, StageClose(day.toEpochDay(), TaskSleep, TaskBacklog))
         }
@@ -404,7 +432,15 @@ class DiaryViewModel(
             .putLong(MarkDayKey, day)
             .putBoolean(MarkFirstHadKey, tasks.isNotEmpty())
             .putBoolean(MarkFirstGreenKey, stageWasGreen(tasks))
-            .putBoolean(MarkRoutineKey, morningState.value.routineDoneDay == day)
+            .putBoolean(
+                MarkRoutineKey,
+                routineComplete(
+                    morningState.value.items,
+                    morningState.value.checkDay,
+                    morningState.value.checkedIds,
+                    day
+                )
+            )
             .commit()
     }
 
@@ -416,7 +452,12 @@ class DiaryViewModel(
         val marked = prefs.getLong(MarkDayKey, Long.MIN_VALUE) == day
         val firstHad = marked && prefs.getBoolean(MarkFirstHadKey, false)
         val firstGreen = marked && prefs.getBoolean(MarkFirstGreenKey, false)
-        val routine = if (marked) prefs.getBoolean(MarkRoutineKey, false) else morningState.value.routineDoneDay == day
+        val routine = routineComplete(
+            morningState.value.items,
+            morningState.value.checkDay,
+            morningState.value.checkedIds,
+            day
+        ) || (marked && prefs.getBoolean(MarkRoutineKey, false))
         val anyDone = rows.any { it.state != TaskDeleted && it.done }
         if (earnsRedStar(firstHad, firstGreen, second.isNotEmpty(), stageWasGreen(second), routine, anyDone)) {
             val next = redStarState.value + day
@@ -521,16 +562,22 @@ class DiaryViewModel(
     }
 
     fun toggleRitual(id: Long) {
-        val today = LocalDate.now().toEpochDay()
+        val today = stageDay(LocalDateTime.now()).toEpochDay()
         val current = morningState.value
         if (current.items.none { it.id == id }) return
         val base = if (current.checkDay == today) current.checkedIds else emptySet()
+        val checked = if (id in base) base - id else base + id
+        val complete = routineComplete(current.items, today, checked, today)
         val next = current.copy(
             checkDay = today,
-            checkedIds = if (id in base) base - id else base + id
+            checkedIds = checked,
+            routineDoneDay = if (complete) today else Long.MIN_VALUE
         )
         morningState.value = next
         DayPlan.write(prefs, next)
+        if (complete) {
+            viewModelScope.launch(Dispatchers.IO) { applyRoutine(stageDay(LocalDateTime.now())) }
+        }
         DayWidget.refresh(appContext)
     }
 

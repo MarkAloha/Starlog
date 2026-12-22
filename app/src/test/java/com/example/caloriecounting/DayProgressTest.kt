@@ -12,6 +12,7 @@ import com.example.caloriecounting.data.dayClosed
 import com.example.caloriecounting.data.daysLabel
 import com.example.caloriecounting.data.formatRemaining
 import com.example.caloriecounting.data.RitualItem
+import com.example.caloriecounting.data.routineComplete
 import com.example.caloriecounting.data.stageDay
 import com.example.caloriecounting.ui.WorkoutKind
 import com.example.caloriecounting.ui.routinePlans
@@ -121,6 +122,16 @@ class DayProgressTest {
         assertEquals(TaskShift.Stay, taskShift(task(today.plusDays(1).toEpochDay(), TaskDay, false), today.atTime(19, 0)))
         assertEquals(TaskShift.Stay, taskShift(task(today.toEpochDay(), TaskDay, false).copy(state = TaskDeleted), later))
         assertEquals(TaskShift.Stay, taskShift(task(today.toEpochDay(), TaskDay, true).copy(state = TaskKept), later))
+    }
+
+    @Test
+    fun routineCompletesOnlyWhenEveryPartIsChecked() {
+        val items = listOf(RitualItem(1, "книга"), RitualItem(2, "прогулка"))
+        val day = today.toEpochDay()
+        assertFalse(routineComplete(items, day, setOf(1), day))
+        assertTrue(routineComplete(items, day, setOf(1, 2), day))
+        assertFalse(routineComplete(items, day - 1, setOf(1, 2), day))
+        assertFalse(routineComplete(emptyList(), day, emptySet(), day))
     }
 
     @Test

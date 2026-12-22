@@ -607,6 +607,7 @@ private fun CalorieScaffold(
                 onRestartDay = onRestartDay,
                 onSync = onSyncDay,
                 onToggleRoutine = onToggleRoutine,
+                onToggleRitual = onToggleRitual,
                 onSaveMorning = onSaveMorning,
                 onAddTask = onAddTask,
                 onPlaceTask = onPlaceTask,
