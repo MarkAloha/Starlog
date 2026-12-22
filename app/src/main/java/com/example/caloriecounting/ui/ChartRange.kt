@@ -5,6 +5,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 sealed interface ChartRange {
     data object Last7 : ChartRange
@@ -61,6 +62,12 @@ fun chartDays(range: ChartRange, today: LocalDate, entries: List<FoodEntry>): Li
     val totals = entries.groupBy { it.eatenOn() }.mapValues { (_, day) -> day.sumOf { it.kcal } }
     val earliest = entries.minOfOrNull { it.eatenOn() } ?: today
     return shownDates(range, today, earliest).map { date -> DayTotal(date, totals[date] ?: 0) }
+}
+
+fun filledDayAverage(days: List<DayTotal>): Int? {
+    val filled = days.map { it.kcal }.filter { it > 0 }
+    if (filled.isEmpty()) return null
+    return filled.average().roundToInt()
 }
 
 data class SportSlice(

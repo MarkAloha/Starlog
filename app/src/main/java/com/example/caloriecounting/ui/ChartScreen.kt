@@ -91,10 +91,14 @@ fun ChartScreen(
     val countedDates = period.filter { it.kcal > 0 }.map { it.date }.toSet()
     val counted = plotted.filter { it.date != today && it.date in countedDates }
     val skipped = period.size - countedDates.size
-    val average = counted.map { it.kcal }.average().takeUnless { counted.isEmpty() }?.roundToInt()
+    val average = filledDayAverage(days)
     val selected = plotted.firstOrNull { it.date == selectedDay } ?: plotted.lastOrNull()
     val safeGoal = goal.coerceAtLeast(1)
-    val maxScale = maxOf(safeGoal, plotted.maxOfOrNull { it.kcal.coerceAtLeast(0) } ?: 0).coerceAtLeast(1)
+    val maxScale = maxOf(
+        safeGoal,
+        plotted.maxOfOrNull { it.kcal.coerceAtLeast(0) } ?: 0,
+        average ?: 0
+    ).coerceAtLeast(1)
     val countedSum = counted.sumOf { it.kcal }
     val balance = countedSum - safeGoal * counted.size
     val sportPeriod = sportDays.filter { it.date != today }
@@ -215,6 +219,7 @@ fun ChartScreen(
             selectedDay = selected?.date,
             maxScale = maxScale,
             goal = safeGoal,
+            average = average,
             starred = starred,
             onSelectDay = openDay
         )
@@ -496,7 +501,6 @@ private fun SportBars(
             ) {
                 days.forEach { day ->
                     val fraction = if (day.kcal <= 0) 0f else (day.kcal / maxScale.toFloat()).coerceIn(0.04f, 1f)
-                    val selected = day.date == selectedDay
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -519,7 +523,7 @@ private fun SportBars(
                                         Modifier
                                             .fillMaxWidth()
                                             .weight(slice.kcal.coerceAtLeast(1).toFloat())
-                                            .background(slice.color.copy(alpha = if (selected) 1f else 0.55f))
+                                            .background(slice.color)
                                     )
                                 }
                             }
@@ -684,11 +688,13 @@ private fun Bars(
     selectedDay: LocalDate?,
     maxScale: Int,
     goal: Int,
+    average: Int?,
     starred: Set<LocalDate>,
     onSelectDay: (LocalDate) -> Unit
 ) {
     val chartHeight = 180.dp
     val goalColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+    val averageColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
     val idle = MaterialTheme.colorScheme.surfaceVariant
     val active = MaterialTheme.colorScheme.primary
     val label = MaterialTheme.colorScheme.onSurfaceVariant
@@ -705,7 +711,15 @@ private fun Bars(
                     .height(chartHeight)
                     .drawWithContent {
                         drawContent()
-                        drawGoalLine(maxScale = maxScale, goal = goal, color = goalColor)
+                        drawChartLine(maxScale = maxScale, value = goal, color = goalColor)
+                        if (average != null) {
+                            drawChartLine(
+                                maxScale = maxScale,
+                                value = average,
+                                color = averageColor,
+                                dash = floatArrayOf(4f, 8f)
+                            )
+                        }
                     }
             ) {
                 Row(
@@ -869,13 +883,18 @@ private val monthShortFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("L
 private fun LocalDate.monthShort(): String =
     format(monthShortFormat).replace(".", "").take(3)
 
-private fun DrawScope.drawGoalLine(maxScale: Int, goal: Int, color: Color) {
-    val y = size.height * (1f - goal / maxScale.toFloat())
+private fun DrawScope.drawChartLine(
+    maxScale: Int,
+    value: Int,
+    color: Color,
+    dash: FloatArray = floatArrayOf(10f, 10f)
+) {
+    val y = size.height * (1f - value / maxScale.toFloat()).coerceIn(0f, 1f)
     drawLine(
         color = color,
         start = Offset(0f, y),
         end = Offset(size.width, y),
         strokeWidth = 1.5.dp.toPx(),
-        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f))
+        pathEffect = PathEffect.dashPathEffect(dash)
     )
 }
