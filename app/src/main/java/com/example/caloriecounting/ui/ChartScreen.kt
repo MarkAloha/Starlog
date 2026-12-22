@@ -2,10 +2,10 @@ package com.example.caloriecounting.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,15 +28,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -47,10 +46,14 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.example.caloriecounting.R
 import androidx.compose.ui.unit.sp
+import kotlin.math.ceil
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -476,84 +479,62 @@ private fun SportBars(
     onSelectDay: (LocalDate) -> Unit
 ) {
     val chartHeight = 180.dp
-    val dense = days.size > 10
-    val scroll = rememberScrollState()
     val label = MaterialTheme.colorScheme.onSurfaceVariant
     val today = LocalDate.now()
 
-    LaunchedEffect(days.firstOrNull()?.date, days.size) {
-        if (dense) {
-            withFrameNanos { }
-            scroll.scrollTo(scroll.maxValue)
-        }
-    }
-
-    Column(Modifier.then(if (dense) Modifier.horizontalScroll(scroll) else Modifier.fillMaxWidth())) {
-        StarRow(days.map { it.date }, starred, dense)
-        Spacer(Modifier.height(2.dp))
-        Row(
-            modifier = Modifier
-                .then(
-                    if (dense) Modifier.width(chartContentWidth(days.size))
-                    else Modifier.fillMaxWidth()
-                )
-                .height(chartHeight),
-            horizontalArrangement = Arrangement.spacedBy(barGap),
-            verticalAlignment = Alignment.Bottom
-        ) {
-            days.forEach { day ->
-                val fraction = if (day.kcal <= 0) 0f else (day.kcal / maxScale.toFloat()).coerceIn(0.04f, 1f)
-                val selected = day.date == selectedDay
-                Column(
-                    modifier = barWidth(dense)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onSelectDay(day.date) },
-                    verticalArrangement = Arrangement.Bottom,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    val painted = day.slices.filter { it.kcal > 0 }
-                    if (painted.isNotEmpty()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(chartHeight * fraction)
-                                .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                        ) {
-                            painted.forEach { slice ->
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .weight(slice.kcal.coerceAtLeast(1).toFloat())
-                                        .background(slice.color.copy(alpha = if (selected) 1f else 0.55f))
-                                )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val fit = chartFit(days.size, maxWidth)
+        Column(Modifier.fillMaxWidth()) {
+            StarRow(days.map { it.date }, starred, fit)
+            Spacer(Modifier.height(2.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(chartHeight),
+                horizontalArrangement = Arrangement.spacedBy(fit.gap),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                days.forEach { day ->
+                    val fraction = if (day.kcal <= 0) 0f else (day.kcal / maxScale.toFloat()).coerceIn(0.04f, 1f)
+                    val selected = day.date == selectedDay
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(fit.corner))
+                            .clickable { onSelectDay(day.date) },
+                        verticalArrangement = Arrangement.Bottom,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        val painted = day.slices.filter { it.kcal > 0 }
+                        if (painted.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(chartHeight * fraction)
+                                    .clip(RoundedCornerShape(topStart = fit.barCorner, topEnd = fit.barCorner))
+                            ) {
+                                painted.forEach { slice ->
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .weight(slice.kcal.coerceAtLeast(1).toFloat())
+                                            .background(slice.color.copy(alpha = if (selected) 1f else 0.55f))
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = if (dense) Modifier else Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(barGap)
-        ) {
-            days.forEach { day ->
-                val selected = day.date == selectedDay
-                Text(
-                    text = day.date.dayOfMonth.toString(),
-                    modifier = barWidth(dense),
-                    fontSize = 10.sp,
-                    lineHeight = 12.sp,
-                    color = when {
-                        selected -> MaterialTheme.colorScheme.primary
-                        day.date == today -> MaterialTheme.colorScheme.onBackground
-                        else -> label
-                    },
-                    textAlign = TextAlign.Center,
-                    maxLines = 1
-                )
-            }
+            Spacer(Modifier.height(8.dp))
+            DayLabelRow(
+                dates = days.map { it.date },
+                selectedDay = selectedDay,
+                today = today,
+                fit = fit,
+                idle = label
+            )
         }
     }
 }
@@ -707,113 +688,125 @@ private fun Bars(
     onSelectDay: (LocalDate) -> Unit
 ) {
     val chartHeight = 180.dp
-    val dense = days.size > 10
-    val scroll = rememberScrollState()
     val goalColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
     val idle = MaterialTheme.colorScheme.surfaceVariant
     val active = MaterialTheme.colorScheme.primary
     val label = MaterialTheme.colorScheme.onSurfaceVariant
     val today = LocalDate.now()
 
-    LaunchedEffect(days.firstOrNull()?.date, days.size) {
-        if (dense) {
-            withFrameNanos { }
-            scroll.scrollTo(scroll.maxValue)
-        }
-    }
-
-    Column(Modifier.then(if (dense) Modifier.horizontalScroll(scroll) else Modifier.fillMaxWidth())) {
-        StarRow(days.map { it.date }, starred, dense)
-        Spacer(Modifier.height(2.dp))
-        Box(
-            Modifier
-                .then(
-                    if (dense) Modifier.width(chartContentWidth(days.size))
-                    else Modifier.fillMaxWidth()
-                )
-                .height(chartHeight)
-                .drawWithContent {
-                    drawContent()
-                    drawGoalLine(maxScale = maxScale, goal = goal, color = goalColor)
-                }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(barGap),
-                verticalAlignment = Alignment.Bottom
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val fit = chartFit(days.size, maxWidth)
+        Column(Modifier.fillMaxWidth()) {
+            StarRow(days.map { it.date }, starred, fit)
+            Spacer(Modifier.height(2.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(chartHeight)
+                    .drawWithContent {
+                        drawContent()
+                        drawGoalLine(maxScale = maxScale, goal = goal, color = goalColor)
+                    }
             ) {
-                days.forEach { day ->
-                    val fraction = if (day.kcal <= 0) {
-                        0f
-                    } else {
-                        (day.kcal / maxScale.toFloat()).coerceIn(0.04f, 1f)
-                    }
-                    val selected = day.date == selectedDay
-                    Column(
-                        modifier = barWidth(dense)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onSelectDay(day.date) },
-                        verticalArrangement = Arrangement.Bottom,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Box(
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(fit.gap),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    days.forEach { day ->
+                        val fraction = if (day.kcal <= 0) {
+                            0f
+                        } else {
+                            (day.kcal / maxScale.toFloat()).coerceIn(0.04f, 1f)
+                        }
+                        val selected = day.date == selectedDay
+                        Column(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(chartHeight * fraction)
-                                .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                                .background(if (selected) active else idle)
-                        )
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(fit.corner))
+                                .clickable { onSelectDay(day.date) },
+                            verticalArrangement = Arrangement.Bottom,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(chartHeight * fraction)
+                                    .clip(RoundedCornerShape(topStart = fit.barCorner, topEnd = fit.barCorner))
+                                    .background(if (selected) active else idle)
+                            )
+                        }
                     }
                 }
             }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = if (dense) Modifier else Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(barGap)
-        ) {
-            days.forEach { day ->
-                val selected = day.date == selectedDay
-                Text(
-                    text = day.date.dayOfMonth.toString(),
-                    modifier = barWidth(dense),
-                    fontSize = 10.sp,
-                    lineHeight = 12.sp,
-                    color = when {
-                        selected -> MaterialTheme.colorScheme.primary
-                        day.date == today -> MaterialTheme.colorScheme.onBackground
-                        else -> label
-                    },
-                    textAlign = TextAlign.Center,
-                    maxLines = 1
-                )
-            }
+            Spacer(Modifier.height(8.dp))
+            DayLabelRow(
+                dates = days.map { it.date },
+                selectedDay = selectedDay,
+                today = today,
+                fit = fit,
+                idle = label
+            )
         }
     }
 }
 
-private val barWidthDp = 32.dp
-private val barGap = 4.dp
 private val StarYellow = Color(0xFFF5C518)
 
+private data class ChartFit(
+    val gap: Dp,
+    val barWidth: Dp,
+    val corner: Dp,
+    val barCorner: Dp,
+    val starSize: TextUnit,
+    val labelStep: Int
+)
+
+private fun chartFit(count: Int, width: Dp): ChartFit {
+    val n = count.coerceAtLeast(1)
+    val gap = when {
+        n <= 10 -> 4.dp
+        n <= 20 -> 3.dp
+        n <= 40 -> 2.dp
+        n <= 80 -> 1.dp
+        else -> 0.5.dp
+    }
+    val barWidth = ((width - gap * (n - 1)) / n).coerceAtLeast(0.5.dp)
+    val labelStep = if (barWidth >= 14.dp) {
+        1
+    } else {
+        ceil(16f / (barWidth + gap).value.coerceAtLeast(0.5f)).toInt().coerceAtLeast(1)
+    }
+    return ChartFit(
+        gap = gap,
+        barWidth = barWidth,
+        corner = minOf(8.dp, barWidth / 2),
+        barCorner = minOf(6.dp, barWidth / 2),
+        starSize = if (barWidth >= 12.dp) 14.sp else 9.sp,
+        labelStep = labelStep
+    )
+}
+
 @Composable
-private fun StarRow(days: List<LocalDate>, starred: Set<LocalDate>, dense: Boolean) {
+private fun StarRow(days: List<LocalDate>, starred: Set<LocalDate>, fit: ChartFit) {
     Row(
-        modifier = if (dense) Modifier.width(chartContentWidth(days.size)) else Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(barGap)
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(fit.gap)
     ) {
         days.forEach { date ->
             Box(
-                modifier = barWidth(dense).height(16.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(16.dp),
                 contentAlignment = Alignment.Center
             ) {
-                if (date in starred) {
+                if (date in starred && fit.barWidth >= 6.dp) {
                     Text(
                         text = "★",
                         color = StarYellow,
-                        fontSize = 14.sp,
-                        lineHeight = 14.sp,
+                        fontSize = fit.starSize,
+                        lineHeight = fit.starSize,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.semantics { contentDescription = "Звезда за день" }
                     )
@@ -823,11 +816,58 @@ private fun StarRow(days: List<LocalDate>, starred: Set<LocalDate>, dense: Boole
     }
 }
 
-private fun chartContentWidth(count: Int) =
-    barWidthDp * count + barGap * (count - 1).coerceAtLeast(0)
+@Composable
+private fun DayLabelRow(
+    dates: List<LocalDate>,
+    selectedDay: LocalDate?,
+    today: LocalDate,
+    fit: ChartFit,
+    idle: Color
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(fit.gap)
+    ) {
+        dates.forEachIndexed { index, date ->
+            val selected = date == selectedDay
+            val compact = fit.barWidth < 8.dp
+            val text = when {
+                compact && index == dates.lastIndex -> date.dayOfMonth.toString()
+                compact && (index == 0 || date.dayOfMonth == 1) -> date.monthShort()
+                compact -> ""
+                fit.labelStep == 1 ||
+                    selected ||
+                    index == 0 ||
+                    index == dates.lastIndex ||
+                    index % fit.labelStep == 0 -> date.dayOfMonth.toString()
+                else -> ""
+            }
+            Text(
+                text = text,
+                modifier = Modifier
+                    .weight(1f)
+                    .then(if (compact) Modifier else Modifier.clipToBounds()),
+                fontSize = if (fit.barWidth >= 14.dp) 10.sp else 8.sp,
+                lineHeight = 12.sp,
+                color = when {
+                    selected -> MaterialTheme.colorScheme.primary
+                    date == today -> MaterialTheme.colorScheme.onBackground
+                    else -> idle
+                },
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = if (compact) TextOverflow.Visible else TextOverflow.Clip,
+                softWrap = false
+            )
+        }
+    }
+}
 
-private fun RowScope.barWidth(dense: Boolean): Modifier =
-    if (dense) Modifier.width(barWidthDp) else Modifier.weight(1f)
+private val chartLocale: Locale = Locale.forLanguageTag("ru")
+private val monthShortFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("LLL", chartLocale)
+
+private fun LocalDate.monthShort(): String =
+    format(monthShortFormat).replace(".", "").take(3)
 
 private fun DrawScope.drawGoalLine(maxScale: Int, goal: Int, color: Color) {
     val y = size.height * (1f - goal / maxScale.toFloat())
