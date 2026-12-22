@@ -92,6 +92,7 @@ import com.example.caloriecounting.data.BarcodeLookup
 import com.example.caloriecounting.data.CalendarEntry
 import com.example.caloriecounting.data.DayDraft
 import com.example.caloriecounting.data.DayPlan
+import com.example.caloriecounting.data.PhaseStart
 import com.example.caloriecounting.data.MorningPlan
 import com.example.caloriecounting.data.RitualItem
 import com.example.caloriecounting.data.DiaryBackup
@@ -465,9 +466,16 @@ private fun CalorieScaffold(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    val screenColor = when {
+        showScanner -> Color.Black
+        showSettings || showWeight -> MaterialTheme.colorScheme.background
+        tab == AppTab.Day && dayPhase == PhaseStart -> Color(0xFFC21862)
+        tab == AppTab.Day -> Color.Black
+        else -> MaterialTheme.colorScheme.background
+    }
+    Box(Modifier.fillMaxSize().background(screenColor)) {
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         bottomBar = {
             if (!showSettings && !showScanner && !showWeight) {
                 AppBottomBar(
@@ -790,37 +798,42 @@ private fun AppBottomBar(selected: AppTab, onSelect: (AppTab) -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()
-            .background(BarBlack)
-            .navigationBarsPadding()
-            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .background(BarFace)
     ) {
-        Box(Modifier.fillMaxWidth().padding(bottom = BarWall)) {
-            Row(
-                Modifier
-                    .matchParentSize()
-                    .offset(y = BarWall)
-                    .clip(BarWallShape)
-            ) {
-                tabs.forEach { tab ->
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .background(if (tab == selected || tab == pressing) BarLip else BarWhite)
-                    )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(top = 8.dp, bottom = 4.dp)
+        ) {
+            Box(Modifier.fillMaxWidth().padding(bottom = BarWall)) {
+                Row(
+                    Modifier
+                        .matchParentSize()
+                        .offset(y = BarWall)
+                        .clip(BarWallShape)
+                ) {
+                    tabs.forEach { tab ->
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .background(if (tab == selected || tab == pressing) BarLip else BarWhite)
+                        )
+                    }
                 }
-            }
-            Row(Modifier.fillMaxWidth()) {
-                tabs.forEachIndexed { index, tab ->
-                    BarSlice(
-                        label = tab.label,
-                        selected = tab == selected,
-                        first = index == 0,
-                        last = index == tabs.lastIndex,
-                        onPress = { pressing = tab },
-                        onRelease = { pressing = null },
-                        onClick = { onSelect(tab) }
-                    )
+                Row(Modifier.fillMaxWidth()) {
+                    tabs.forEachIndexed { index, tab ->
+                        BarSlice(
+                            label = tab.label,
+                            selected = tab == selected,
+                            first = index == 0,
+                            last = index == tabs.lastIndex,
+                            onPress = { pressing = tab },
+                            onRelease = { pressing = null },
+                            onClick = { onSelect(tab) }
+                        )
+                    }
                 }
             }
         }
