@@ -2,8 +2,13 @@ package com.example.caloriecounting.ui
 
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -62,6 +67,8 @@ import com.example.caloriecounting.data.TaskKept
 import com.example.caloriecounting.data.TaskLive
 import com.example.caloriecounting.data.TaskSleep
 import com.example.caloriecounting.data.formatRemaining
+import com.example.caloriecounting.data.routineChecks
+import com.example.caloriecounting.data.routineComplete
 import com.example.caloriecounting.data.stageDay
 import java.time.Duration
 import java.time.LocalDate
@@ -100,6 +107,7 @@ fun DayScreen(
     onRestartDay: () -> Unit = {},
     onSync: (LocalDateTime) -> Unit,
     onToggleRoutine: () -> Unit,
+    onToggleRitual: (Long) -> Unit = {},
     onSaveMorning: (List<RitualItem>, Int, Int) -> Unit,
     onAddTask: (LocalDate, Int, String, String) -> Unit,
     onPlaceTask: (Long, LocalDate, Int) -> Unit,
@@ -149,7 +157,10 @@ fun DayScreen(
     Box(modifier) {
     val dayTasks = listed(today, TaskDay)
     val sleepTasks = listed(today, TaskSleep)
-    val routineDone = morning.routineDoneDay == today.toEpochDay()
+    val routineDay = today.toEpochDay()
+    val routineChecked = routineChecks(morning.checkDay, morning.checkedIds, routineDay)
+    val routineDone = routineComplete(morning.items, morning.checkDay, morning.checkedIds, routineDay)
+    val routineItems = morning.items.filter { it.text.isNotBlank() }
     fun openTask(task: CalendarEntry) {
         reading = task
     }
@@ -169,6 +180,12 @@ fun DayScreen(
                 addingPlace = today to TaskSleep
             },
             plan = { planOpen = true },
+            routineItems = routineItems,
+            routineChecked = routineChecked,
+            routineDone = routineDone,
+            onRoutineCheck = onToggleRoutine,
+            onRoutineItem = onToggleRitual,
+            onRoutine = { routineOpen = true },
             modifier = Modifier.fillMaxSize()
         )
         PhaseDay -> StagePage(
@@ -177,8 +194,11 @@ fun DayScreen(
             timer = stageRemaining(now, EveningHour),
             stage = "1 этап",
             onAction = onFinishDay,
+            routineItems = routineItems,
+            routineChecked = routineChecked,
             routineDone = routineDone,
             onRoutineCheck = onToggleRoutine,
+            onRoutineItem = onToggleRitual,
             onRoutine = { routineOpen = true },
             tasks = dayTasks,
             onToggle = onToggleTask,
@@ -418,8 +438,11 @@ private fun StagePage(
     onAdd: () -> Unit,
     modifier: Modifier = Modifier,
     onRestart: (() -> Unit)? = null,
-    routineDone: Boolean? = null,
+    routineItems: List<RitualItem> = emptyList(),
+    routineChecked: Set<Long> = emptySet(),
+    routineDone: Boolean = false,
     onRoutineCheck: () -> Unit = {},
+    onRoutineItem: (Long) -> Unit = {},
     onRoutine: () -> Unit = {},
     plan: (() -> Unit)? = null
 ) {
@@ -475,33 +498,83 @@ private fun StagePage(
                         )
                     }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                        val closed = tasks.isNotEmpty() && tasks.all { it.done }
+                        val routineReady = routineItems.isEmpty() || routineDone
+                        val closed = routineReady && tasks.isNotEmpty() && tasks.all { it.done }
                         Text(date, color = if (closed) DoneGreen else Ink, style = MaterialTheme.typography.titleMedium)
                     }
                 }
             }
-            if (routineDone != null) {
+            if (routineItems.isNotEmpty()) {
                 item {
-                    Box(Modifier.padding(horizontal = 20.dp)) {
-                        SameRow("Рутина", routineDone, onRoutineCheck, onRoutine, grayDone = false)
-                    }
+                    RoutineBlock(
+                        items = routineItems,
+                        checked = routineChecked,
+                        done = routineDone,
+                        onToggleItem = onRoutineItem,
+                        onToggleRoutine = onRoutineCheck,
+                        onOpen = onRoutine
+                    )
                 }
             }
             items(settled(tasks), key = { it.id }) { task ->
-                Box(Modifier.padding(horizontal = 20.dp).animateItem()) {
+                Box(Modifier.animateItem()) {
                     SameRow(task.text, task.done, { onToggle(task.id, !task.done) }, { onOpen(task) })
                 }
             }
         }
-        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
+        Column(Modifier.padding(bottom = 12.dp)) {
             if (plan != null) {
                 PressButton("Добавить", sound = false, color = ButtonFace, lip = 4.dp, lipColor = Silver, onClick = onAdd)
                 Spacer(Modifier.height(12.dp))
                 PressButton("Запланировать", sound = false, color = ButtonFace, lip = 4.dp, onClick = plan)
             } else {
-                ShadowButton("Добавить", onClick = onAdd)
+                PressButton("Добавить", sound = false, color = ButtonFace, lip = 4.dp, lipColor = Silver, onClick = onAdd)
             }
         }
+    }
+}
+
+@Composable
+private fun RoutineBlock(
+    items: List<RitualItem>,
+    checked: Set<Long>,
+    done: Boolean,
+    onToggleItem: (Long) -> Unit,
+    onToggleRoutine: () -> Unit,
+    onOpen: () -> Unit
+) {
+    var merged by remember { mutableStateOf(done) }
+    LaunchedEffect(done) {
+        if (done) {
+            if (!merged) delay(320)
+            merged = true
+        } else {
+            merged = false
+        }
+    }
+    AnimatedVisibility(
+        visible = !merged,
+        enter = fadeIn() + expandVertically(),
+        exit = fadeOut() + shrinkVertically()
+    ) {
+        Column {
+            items.forEach { item ->
+                SameRow(
+                    title = item.text,
+                    done = item.id in checked,
+                    onCheck = { onToggleItem(item.id) },
+                    onOpen = onOpen,
+                    grayDone = false
+                )
+            }
+        }
+    }
+    AnimatedVisibility(
+        visible = merged,
+        enter = fadeIn() + expandVertically(),
+        exit = fadeOut() + shrinkVertically()
+    ) {
+        SameRow("Рутина", true, onToggleRoutine, onOpen, grayDone = false)
     }
 }
 
@@ -529,7 +602,7 @@ private fun SameRow(
         Box(
             Modifier
                 .fillMaxWidth()
-                .padding(top = 14.dp)
+                .padding(top = 8.dp)
                 .padding(bottom = BlockWall)
                 .pointerInput(Unit) {
                     var opened = false
@@ -568,13 +641,13 @@ private fun SameRow(
                     .offset(y = drop)
                     .clip(FaceShape)
                     .background(ButtonFace)
-                    .padding(vertical = 16.dp, horizontal = 20.dp),
+                    .padding(vertical = 8.dp, horizontal = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
                     text = title,
                     color = Ink,
-                    fontSize = 20.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
@@ -688,11 +761,10 @@ private fun DayReport(
             Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
         ) {
             Text(
                 day.fullDateLabel(),
-                modifier = Modifier.fillMaxWidth().padding(top = 28.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 28.dp, start = 20.dp, end = 20.dp),
                 color = Ink,
                 fontSize = 28.sp,
                 fontWeight = FontWeight.Bold,
@@ -700,7 +772,7 @@ private fun DayReport(
             )
             Text(
                 "Выполнили $done из ${tasks.size}",
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp, start = 20.dp, end = 20.dp),
                 color = Ink,
                 fontSize = 18.sp,
                 textAlign = TextAlign.Center
@@ -720,8 +792,8 @@ private fun DayReport(
             }
             Spacer(Modifier.height(16.dp))
         }
-        Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
-            ShadowButton("Готово", onClick = onClose)
+        Box(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+            PressButton("Готово", sound = false, color = ButtonFace, lip = 4.dp, lipColor = Silver, onClick = onClose)
         }
     }
 }
