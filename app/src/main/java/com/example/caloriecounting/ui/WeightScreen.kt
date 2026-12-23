@@ -66,7 +66,9 @@ fun WeightScreen(
     onLog: (LocalDate, Int) -> Unit,
     onDelete: (Long) -> Unit,
     onAnchors: (Int, Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    embedded: Boolean = false,
+    fullPeriod: Boolean = false
 ) {
     val today = LocalDate.now()
     val sorted = weighIns.sortedBy { it.weighedAt }
@@ -91,32 +93,33 @@ fun WeightScreen(
 
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
+            .then(if (embedded) Modifier.fillMaxWidth() else Modifier.fillMaxSize().verticalScroll(rememberScrollState()))
+            .padding(horizontal = if (embedded) 0.dp else 20.dp)
     ) {
         Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onBack)
-                    .semantics { contentDescription = "Назад" },
-                contentAlignment = Alignment.Center
-            ) {
-                Text("‹", fontSize = 32.sp, color = MaterialTheme.colorScheme.onBackground)
+        if (!embedded) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onBack)
+                        .semantics { contentDescription = "Назад" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("‹", fontSize = 32.sp, color = MaterialTheme.colorScheme.onBackground)
+                }
+                Text(
+                    text = "Текущий вес",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 4.dp),
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.size(44.dp))
             }
-            Text(
-                text = "Текущий вес",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 4.dp),
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.size(44.dp))
         }
         Spacer(Modifier.height(20.dp))
         if (editing == WeightFieldEdit.Current) {
@@ -238,14 +241,21 @@ fun WeightScreen(
             }
         }
         Spacer(Modifier.height(16.dp))
-        val windowStart = end.minusDays(WeightWindowDays - 1)
+        val windowStart = if (fullPeriod) {
+            firstDate ?: today
+        } else {
+            end.minusDays(WeightWindowDays - 1)
+        }
+        val windowDays = ChronoUnit.DAYS.between(windowStart, end).toInt().coerceAtLeast(1) + 1
         WeightAreaChart(
             points = sorted,
             startTenths = startTenths,
             goalTenths = goalTenths,
             windowStart = windowStart,
             windowEnd = end,
+            windowDays = windowDays,
             onDragDays = { days ->
+                if (fullPeriod) return@WeightAreaChart
                 val first = firstDate ?: return@WeightAreaChart
                 val next = end.plusDays(days.toLong())
                 focus = when {
@@ -257,7 +267,7 @@ fun WeightScreen(
         )
         Spacer(Modifier.height(8.dp))
         WeightAxis(windowStart, end, Modifier.padding(start = WeightAxisWidth))
-        if (sorted.isNotEmpty()) {
+        if (sorted.isNotEmpty() && !fullPeriod) {
             Text(
                 text = "Тяни график вправо — предыдущие дни.",
                 style = MaterialTheme.typography.bodyMedium,
@@ -366,6 +376,7 @@ private fun WeightAreaChart(
     goalTenths: Int,
     windowStart: LocalDate,
     windowEnd: LocalDate,
+    windowDays: Int,
     onDragDays: (Int) -> Unit
 ) {
     val ink = MaterialTheme.colorScheme.onBackground
@@ -420,12 +431,12 @@ private fun WeightAreaChart(
         modifier = Modifier
             .padding(start = WeightAxisWidth)
             .fillMaxSize()
-            .pointerInput(WeightWindowDays) {
+            .pointerInput(windowDays) {
                 var carry = 0f
                 detectHorizontalDragGestures { change, amount ->
                     change.consume()
                     carry -= amount
-                    val dayWidth = size.width / (WeightWindowDays - 1).toFloat()
+                    val dayWidth = size.width / (windowDays - 1).coerceAtLeast(1).toFloat()
                     if (dayWidth <= 0f) return@detectHorizontalDragGestures
                     val days = (carry / dayWidth).toInt()
                     if (days != 0) {

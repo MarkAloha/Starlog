@@ -70,6 +70,11 @@ fun filledDayAverage(days: List<DayTotal>): Int? {
     return filled.average().roundToInt()
 }
 
+fun sportAverageOnDates(dates: List<LocalDate>, sportByDate: Map<LocalDate, Int>): Int? {
+    if (dates.isEmpty()) return null
+    return dates.map { sportByDate[it] ?: 0 }.average().roundToInt()
+}
+
 data class SportSlice(
     val kind: WorkoutKind,
     val kcal: Int,

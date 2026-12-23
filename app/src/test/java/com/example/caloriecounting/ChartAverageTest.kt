@@ -2,6 +2,7 @@ package com.example.caloriecounting
 
 import com.example.caloriecounting.ui.DayTotal
 import com.example.caloriecounting.ui.filledDayAverage
+import com.example.caloriecounting.ui.sportAverageOnDates
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -28,5 +29,12 @@ class ChartAverageTest {
             DayTotal(start.plusDays(1), 0)
         )
         assertNull(filledDayAverage(days))
+    }
+
+    @Test
+    fun sportAverageCountsMissingDaysAsZero() {
+        val dates = listOf(start, start.plusDays(1), start.plusDays(2))
+        val sport = mapOf(start to 300, start.plusDays(2) to 100)
+        assertEquals(133, sportAverageOnDates(dates, sport))
     }
 }
