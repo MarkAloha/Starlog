@@ -18,7 +18,7 @@ data class GeminiAnswer(
 object GeminiLookup {
     private const val MODEL = "gemini-3.5-flash-lite"
     private const val ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions"
-    private const val AGENT = "caloriecounting/2.0.0 (android; personal)"
+    private const val AGENT = "caloriecounting/2.2.0 (android; personal)"
 
     suspend fun ask(code: String, apiKey: String): GeminiAnswer = withContext(Dispatchers.IO) {
         val key = apiKey.trim()
