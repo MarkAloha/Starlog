@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -55,10 +56,9 @@ import kotlin.math.ceil
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
-enum class ChartTopic { Food, Sport }
+enum class ChartTopic { Food, Sport, Weight }
 
 @Composable
 fun ChartScreen(
@@ -71,39 +71,35 @@ fun ChartScreen(
     onSelectDay: (LocalDate) -> Unit,
     onPickRange: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenWeight: () -> Unit,
     goal: Int,
     starred: Set<LocalDate> = emptySet(),
     entries: List<FoodEntry> = emptyList(),
     workouts: List<Workout> = emptyList(),
+    weighIns: List<WeighIn> = emptyList(),
+    startWeight: Int = 700,
+    goalWeight: Int = 700,
+    onLogWeight: (LocalDate, Int) -> Unit = { _, _ -> },
+    onDeleteWeight: (Long) -> Unit = {},
+    onWeightAnchors: (Int, Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val today = LocalDate.now()
     var detailDay by remember { mutableStateOf<LocalDate?>(null) }
     var withSport by remember { mutableStateOf(true) }
     val sportByDate = sportDays.associate { it.date to it.kcal }
-    val plotted = if (topic == ChartTopic.Food && withSport) {
-        days.map { day -> DayTotal(day.date, day.kcal - (sportByDate[day.date] ?: 0)) }
-    } else {
-        days
-    }
     val period = days.filter { it.date != today }
     val countedDates = period.filter { it.kcal > 0 }.map { it.date }.toSet()
-    val counted = plotted.filter { it.date != today && it.date in countedDates }
     val skipped = period.size - countedDates.size
     val average = filledDayAverage(days)
-    val selected = plotted.firstOrNull { it.date == selectedDay } ?: plotted.lastOrNull()
+    val sportAverage = sportAverageOnDates(days.map { it.date }, sportByDate)
+    val selected = days.firstOrNull { it.date == selectedDay } ?: days.lastOrNull()
     val safeGoal = goal.coerceAtLeast(1)
     val maxScale = maxOf(
         safeGoal,
-        plotted.maxOfOrNull { it.kcal.coerceAtLeast(0) } ?: 0,
+        days.maxOfOrNull { it.kcal.coerceAtLeast(0) } ?: 0,
         average ?: 0
     ).coerceAtLeast(1)
-    val countedSum = counted.sumOf { it.kcal }
-    val balance = countedSum - safeGoal * counted.size
     val sportPeriod = sportDays.filter { it.date != today }
-    val sportKcal = sportPeriod.sumOf { it.kcal }
-    val sportSeconds = sportPeriod.sumOf { it.seconds }
     val span = if (topic == ChartTopic.Food) {
         chartSpan(period.ifEmpty { days })
     } else {
@@ -132,30 +128,26 @@ fun ChartScreen(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onPickRange)
+                    .then(
+                        if (topic == ChartTopic.Weight) Modifier
+                        else Modifier.clickable(onClick = onPickRange)
+                    )
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = rangeLabel,
+                    text = if (topic == ChartTopic.Weight) "Весь период" else rangeLabel,
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )
-                Text(
-                    text = "  ▾",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (topic != ChartTopic.Weight) {
+                    Text(
+                        text = "  ▾",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-            Text(
-                text = "Вес",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onOpenWeight)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            )
             Box(
                 modifier = Modifier
                     .size(44.dp)
@@ -171,34 +163,33 @@ fun ChartScreen(
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = span,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        if (topic == ChartTopic.Weight) {
+            Spacer(Modifier.height(8.dp))
+            WeightScreen(
+                weighIns = weighIns,
+                startTenths = startWeight,
+                goalTenths = goalWeight,
+                onBack = {},
+                onLog = onLogWeight,
+                onDelete = onDeleteWeight,
+                onAnchors = onWeightAnchors,
+                embedded = true,
+                fullPeriod = true
+            )
+            return@Column
+        }
         if (topic == ChartTopic.Sport) {
             SportChart(
                 days = sportDays,
                 selectedDay = selectedDay,
                 starred = starred,
+                span = span,
                 onSelectDay = openDay
             )
             Spacer(Modifier.height(16.dp))
             return@Column
         }
-        if (average != null) {
-            Text(
-                text = "в среднем ${formatKcal(average)} ккал",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Text(
-            text = "дней не учтено $skipped",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Spacer(Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -213,101 +204,33 @@ fun ChartScreen(
                 color = MaterialTheme.colorScheme.onBackground
             )
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = span,
+            modifier = Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.End
+        )
+        Spacer(Modifier.height(8.dp))
         Bars(
-            days = plotted,
+            days = days,
+            sportByDate = if (withSport) sportByDate else emptyMap(),
             selectedDay = selected?.date,
             maxScale = maxScale,
             goal = safeGoal,
             average = average,
+            sportAverage = if (withSport) sportAverage else null,
             starred = starred,
             onSelectDay = openDay
         )
-        Spacer(Modifier.height(28.dp))
-        if (selected != null) {
-            Text(
-                text = selected.date.monthDayLabel(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = formatKcal(selected.kcal),
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Text(
-                text = "ККАЛ",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.height(8.dp))
-            val delta = selected.kcal - safeGoal
-            val note = if (delta <= 0) {
-                "в пределах цели ${formatKcal(safeGoal)}"
-            } else {
-                "на ${formatKcal(delta)} выше цели"
-            }
-            Text(
-                text = note,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Spacer(Modifier.height(28.dp))
-        if (counted.isEmpty()) {
-            Text(
-                text = "нет дней с записями",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else {
-            Text(
-                text = "всего ${formatKcal(countedSum)} ккал",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = periodBalance(balance),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "спортом ${formatKcal(sportKcal)} ккал",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Text(
-                text = "на спорт ${formatDuration(sportSeconds)}",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Text(
-                text = "общее ${periodBalance(if (withSport) balance else balance - sportKcal)}",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "1 кг ≈ 7 700 ккал",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (counted.isEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "спортом ${formatKcal(sportKcal)} ккал",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Text(
-                text = "на спорт ${formatDuration(sportSeconds)}",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-        }
+        Spacer(Modifier.height(16.dp))
+        ChartLegend(
+            goal = safeGoal,
+            average = average,
+            sportAverage = if (withSport) sportAverage else null,
+            skipped = skipped
+        )
         Spacer(Modifier.height(16.dp))
     }
     val opened = detailDay
@@ -334,6 +257,7 @@ private fun TopicSwitch(topic: ChartTopic, onTopic: (ChartTopic) -> Unit) {
     ) {
         TopicChip("Еда", topic == ChartTopic.Food) { onTopic(ChartTopic.Food) }
         TopicChip("Спорт", topic == ChartTopic.Sport) { onTopic(ChartTopic.Sport) }
+        TopicChip("Вес", topic == ChartTopic.Weight) { onTopic(ChartTopic.Weight) }
     }
 }
 
@@ -368,6 +292,7 @@ private fun SportChart(
     days: List<SportDay>,
     selectedDay: LocalDate,
     starred: Set<LocalDate>,
+    span: String,
     onSelectDay: (LocalDate) -> Unit
 ) {
     val today = LocalDate.now()
@@ -396,7 +321,15 @@ private fun SportChart(
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
-    Spacer(Modifier.height(28.dp))
+    Spacer(Modifier.height(8.dp))
+    Text(
+        text = span,
+        modifier = Modifier.fillMaxWidth(),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.End
+    )
+    Spacer(Modifier.height(8.dp))
     SportBars(
         days = days,
         selectedDay = selected?.date,
@@ -672,23 +605,18 @@ private fun DayDetailDialog(
     )
 }
 
-private fun periodBalance(delta: Int): String {
-    if (delta == 0) return "ровно по цели"
-    val word = if (delta > 0) "профицит" else "дефицит"
-    val kcal = formatKcal(abs(delta))
-    val kg = String.format(Locale.forLanguageTag("ru"), "%.1f", abs(delta) / KcalPerKg)
-    return "$word $kcal ккал · $kg кг"
-}
-
-private const val KcalPerKg = 7700.0
+private val SportBurn = Color(0xFF61FF05)
+private val ChartAxisWidth = 48.dp
 
 @Composable
 private fun Bars(
     days: List<DayTotal>,
+    sportByDate: Map<LocalDate, Int>,
     selectedDay: LocalDate?,
     maxScale: Int,
     goal: Int,
     average: Int?,
+    sportAverage: Int?,
     starred: Set<LocalDate>,
     onSelectDay: (LocalDate) -> Unit
 ) {
@@ -701,68 +629,221 @@ private fun Bars(
     val today = LocalDate.now()
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val fit = chartFit(days.size, maxWidth)
+        val fit = chartFit(days.size, maxWidth - ChartAxisWidth)
         Column(Modifier.fillMaxWidth()) {
-            StarRow(days.map { it.date }, starred, fit)
+            Row(Modifier.fillMaxWidth()) {
+                Spacer(Modifier.width(ChartAxisWidth))
+                StarRow(days.map { it.date }, starred, fit)
+            }
             Spacer(Modifier.height(2.dp))
-            Box(
+            Row(
                 Modifier
                     .fillMaxWidth()
                     .height(chartHeight)
-                    .drawWithContent {
-                        drawContent()
-                        drawChartLine(maxScale = maxScale, value = goal, color = goalColor)
-                        if (average != null) {
-                            drawChartLine(
-                                maxScale = maxScale,
-                                value = average,
-                                color = averageColor,
-                                dash = floatArrayOf(4f, 8f)
-                            )
-                        }
-                    }
             ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(fit.gap),
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    days.forEach { day ->
-                        val fraction = if (day.kcal <= 0) {
-                            0f
-                        } else {
-                            (day.kcal / maxScale.toFloat()).coerceIn(0.04f, 1f)
+                ChartAxis(
+                    maxScale = maxScale,
+                    average = average,
+                    chartHeight = chartHeight
+                )
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .drawWithContent {
+                            drawContent()
+                            drawChartLine(maxScale = maxScale, value = goal, color = goalColor)
+                            if (average != null) {
+                                drawChartLine(
+                                    maxScale = maxScale,
+                                    value = average,
+                                    color = averageColor,
+                                    dash = floatArrayOf(4f, 8f)
+                                )
+                            }
+                            if (sportAverage != null) {
+                                drawChartLine(
+                                    maxScale = maxScale,
+                                    value = sportAverage,
+                                    color = SportBurn,
+                                    dash = floatArrayOf(4f, 8f)
+                                )
+                            }
                         }
-                        val selected = day.date == selectedDay
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(fit.corner))
-                                .clickable { onSelectDay(day.date) },
-                            verticalArrangement = Arrangement.Bottom,
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Box(
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(fit.gap),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        days.forEach { day ->
+                            val fraction = if (day.kcal <= 0) {
+                                0f
+                            } else {
+                                (day.kcal / maxScale.toFloat()).coerceIn(0.04f, 1f)
+                            }
+                            val burn = (sportByDate[day.date] ?: 0).coerceIn(0, day.kcal.coerceAtLeast(0))
+                            val burnFraction = if (day.kcal <= 0) 0f else burn / day.kcal.toFloat()
+                            val selected = day.date == selectedDay
+                            Column(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(chartHeight * fraction)
-                                    .clip(RoundedCornerShape(topStart = fit.barCorner, topEnd = fit.barCorner))
-                                    .background(if (selected) active else idle)
-                            )
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(fit.corner))
+                                    .clickable { onSelectDay(day.date) },
+                                verticalArrangement = Arrangement.Bottom,
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(chartHeight * fraction)
+                                        .clip(RoundedCornerShape(topStart = fit.barCorner, topEnd = fit.barCorner))
+                                ) {
+                                    if (burn > 0) {
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .weight(burnFraction.coerceAtLeast(0.001f))
+                                                .background(SportBurn)
+                                        )
+                                    }
+                                    if (day.kcal - burn > 0 || burn == 0) {
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .weight((1f - burnFraction).coerceAtLeast(0.001f))
+                                                .background(if (selected) active else idle)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
             Spacer(Modifier.height(8.dp))
-            DayLabelRow(
-                dates = days.map { it.date },
-                selectedDay = selectedDay,
-                today = today,
-                fit = fit,
-                idle = label
+            Row(Modifier.fillMaxWidth()) {
+                Spacer(Modifier.width(ChartAxisWidth))
+                DayLabelRow(
+                    dates = days.map { it.date },
+                    selectedDay = selectedDay,
+                    today = today,
+                    fit = fit,
+                    idle = label
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChartAxis(maxScale: Int, average: Int?, chartHeight: Dp) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Box(
+        Modifier
+            .width(ChartAxisWidth)
+            .height(chartHeight)
+    ) {
+        Text(
+            text = formatKcal(maxScale),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(end = 6.dp),
+            color = muted,
+            fontSize = 11.sp,
+            lineHeight = 12.sp,
+            maxLines = 1
+        )
+        if (average != null) {
+            val rawTop = chartHeight * (1f - average / maxScale.toFloat()).coerceIn(0f, 1f) - 6.dp
+            val top = if (rawTop < 16.dp) 16.dp else rawTop
+            Text(
+                text = formatKcal(average),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 6.dp, top = top.coerceIn(16.dp, chartHeight - 14.dp)),
+                color = muted,
+                fontSize = 11.sp,
+                lineHeight = 12.sp,
+                maxLines = 1
             )
         }
+    }
+}
+
+@Composable
+private fun ChartLegend(
+    goal: Int,
+    average: Int?,
+    sportAverage: Int?,
+    skipped: Int
+) {
+    val goalColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+    val averageColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
+    LegendRow(
+        color = goalColor,
+        dash = floatArrayOf(10f, 10f),
+        value = formatKcal(goal),
+        text = "калорий за день при текущем весе без физической нагрузки и деятельности"
+    )
+    if (average != null) {
+        Spacer(Modifier.height(8.dp))
+        LegendRow(
+            color = averageColor,
+            dash = floatArrayOf(4f, 8f),
+            value = formatKcal(average),
+            text = "среднее количество по дням, пустые дни без данных не учитываются"
+        )
+    }
+    if (sportAverage != null) {
+        Spacer(Modifier.height(8.dp))
+        LegendRow(
+            color = SportBurn,
+            dash = floatArrayOf(4f, 8f),
+            value = formatKcal(sportAverage),
+            text = "в среднем сжигаем спортом, учитываются все дни"
+        )
+    }
+    Spacer(Modifier.height(8.dp))
+    Text(
+        text = "дней не учтено $skipped",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+private fun LegendRow(color: Color, dash: FloatArray, value: String, text: String) {
+    Row(verticalAlignment = Alignment.Top) {
+        Box(
+            Modifier
+                .padding(top = 4.dp)
+                .width(28.dp)
+                .height(12.dp)
+                .drawBehind {
+                    drawLine(
+                        color = color,
+                        start = Offset(0f, size.height / 2f),
+                        end = Offset(size.width, size.height / 2f),
+                        strokeWidth = 2.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(dash)
+                    )
+                }
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = value,
+            modifier = Modifier.width(52.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Text(
+            text = text,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

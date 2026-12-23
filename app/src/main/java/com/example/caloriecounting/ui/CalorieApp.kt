@@ -18,6 +18,8 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -664,11 +666,16 @@ private fun CalorieScaffold(
                 onSelectDay = { day = it },
                 onPickRange = { showRange = true },
                 onOpenSettings = { showSettings = true },
-                onOpenWeight = { showWeight = true },
                 goal = goal,
                 starred = starred,
                 entries = entries,
                 workouts = workouts,
+                weighIns = weighIns,
+                startWeight = startWeight,
+                goalWeight = goalWeight,
+                onLogWeight = onLogWeight,
+                onDeleteWeight = onDeleteWeight,
+                onWeightAnchors = onWeightAnchors,
                 modifier = Modifier.padding(padding).consumeWindowInsets(padding)
             )
         }
@@ -782,15 +789,9 @@ private val BarBlack = Color(0xFF000000)
 private val BarFace = Color(0xFF2A2A2A)
 private val BarInk = Color(0xFFF4F4F4)
 private val BarWhite = Color(0xFFFFFFFF)
-private val BarLip = Color(0xFFC21862)
+private val BarDone = Color(0xFF61FF05)
 private val BarWall = 8.dp
 private val BarPress = 6.dp
-private val BarWallShape = RoundedCornerShape(
-    topStart = 18.dp,
-    topEnd = 18.dp,
-    bottomStart = BarWall,
-    bottomEnd = BarWall
-)
 
 @Composable
 private fun AppBottomBar(selected: AppTab, onSelect: (AppTab) -> Unit) {
@@ -801,41 +802,23 @@ private fun AppBottomBar(selected: AppTab, onSelect: (AppTab) -> Unit) {
             .fillMaxWidth()
             .background(BarFace)
     ) {
-        Box(
+        Row(
             Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(top = 8.dp, bottom = 4.dp)
+                .padding(top = 16.dp, bottom = 10.dp)
         ) {
-            Box(Modifier.fillMaxWidth().padding(bottom = BarWall)) {
-                Row(
-                    Modifier
-                        .matchParentSize()
-                        .offset(y = BarWall)
-                        .clip(BarWallShape)
-                ) {
-                    tabs.forEach { tab ->
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .background(if (tab == selected || tab == pressing) BarLip else BarWhite)
-                        )
-                    }
-                }
-                Row(Modifier.fillMaxWidth()) {
-                    tabs.forEachIndexed { index, tab ->
-                        BarSlice(
-                            label = tab.label,
-                            selected = tab == selected,
-                            first = index == 0,
-                            last = index == tabs.lastIndex,
-                            onPress = { pressing = tab },
-                            onRelease = { pressing = null },
-                            onClick = { onSelect(tab) }
-                        )
-                    }
-                }
+            tabs.forEachIndexed { index, tab ->
+                BarSlice(
+                    label = tab.label,
+                    selected = tab == selected,
+                    pressing = tab == pressing,
+                    first = index == 0,
+                    last = index == tabs.lastIndex,
+                    onPress = { pressing = tab },
+                    onRelease = { pressing = null },
+                    onClick = { onSelect(tab) }
+                )
             }
         }
     }
@@ -845,6 +828,7 @@ private fun AppBottomBar(selected: AppTab, onSelect: (AppTab) -> Unit) {
 private fun RowScope.BarSlice(
     label: String,
     selected: Boolean,
+    pressing: Boolean,
     first: Boolean,
     last: Boolean,
     onPress: () -> Unit,
@@ -856,17 +840,20 @@ private fun RowScope.BarSlice(
     val press by rememberUpdatedState(onPress)
     val release by rememberUpdatedState(onRelease)
     var held by remember { mutableStateOf(false) }
-    val drop by animateDpAsState(if (held || selected) BarPress else 0.dp, tween(160), label = "tab-press")
-    val shape = RoundedCornerShape(
+    val lit = held || selected || pressing
+    val drop by animateDpAsState(if (lit) BarPress else 0.dp, tween(160), label = "tab-press")
+    val stripeShape = RoundedCornerShape(
         topStart = if (first) 18.dp else 0.dp,
         topEnd = if (last) 18.dp else 0.dp
     )
-    Box(
+    val faceShape = RoundedCornerShape(
+        bottomStart = if (first) 18.dp else 0.dp,
+        bottomEnd = if (last) 18.dp else 0.dp
+    )
+    Column(
         Modifier
             .weight(1f)
             .offset(y = drop)
-            .clip(shape)
-            .background(BarFace)
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
                     held = true
@@ -881,17 +868,52 @@ private fun RowScope.BarSlice(
                     }
                 })
             }
-            .padding(vertical = 8.dp, horizontal = 2.dp),
-        contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            color = BarInk,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(BarWall)
+                .then(
+                    if (lit) {
+                        Modifier.shadow(
+                            elevation = 14.dp,
+                            shape = stripeShape,
+                            ambientColor = BarDone,
+                            spotColor = BarDone
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+                .clip(stripeShape)
+                .background(if (lit) BarDone else BarWhite)
+                .then(
+                    if (lit) {
+                        Modifier.drawBehind {
+                            drawRect(BarDone.copy(alpha = 0.55f))
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
         )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(faceShape)
+                .background(if (lit) BarDone else BarFace)
+                .padding(vertical = 8.dp, horizontal = 2.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                color = if (lit) Color(0xFF102000) else BarInk,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
     }
 }
 
