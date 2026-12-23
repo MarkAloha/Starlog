@@ -305,10 +305,17 @@ private fun SportChart(
     val totals = period.flatMap { it.slices }
         .groupBy { it.title }
         .map { (_, slices) ->
-            Triple(slices.first(), slices.sumOf { it.kcal }, slices.sumOf { it.seconds })
+            val sample = slices.first()
+            sample.copy(
+                kcal = slices.sumOf { it.kcal },
+                seconds = slices.sumOf { it.seconds },
+                amount = slices.sumOf { it.amount },
+                sets = slices.sumOf { it.sets },
+                customDetail = slices.map { it.customDetail }.filter { it.isNotBlank() }.distinct().joinToString(" · ")
+            )
         }
-        .filter { it.second > 0 || it.third > 0 }
-        .sortedBy { it.first.title }
+        .filter { it.kcal > 0 || it.seconds > 0 }
+        .sortedBy { it.title }
 
     if (average != null) {
         Text(
@@ -361,7 +368,7 @@ private fun SportChart(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "${slice.title} ${formatKcal(slice.kcal)} ккал · ${formatDuration(slice.seconds)}",
+                    text = sportSliceLine(slice),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -391,7 +398,7 @@ private fun SportChart(
         color = MaterialTheme.colorScheme.onBackground
     )
     Spacer(Modifier.height(12.dp))
-    totals.forEach { (slice, kcal, seconds) ->
+    totals.forEach { slice ->
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
             Box(
                 Modifier
@@ -401,7 +408,7 @@ private fun SportChart(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = "${slice.title} ${formatKcal(kcal)} ккал · ${formatDuration(seconds)}",
+                text = sportSliceLine(slice),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onBackground
             )
