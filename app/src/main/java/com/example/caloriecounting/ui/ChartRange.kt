@@ -80,8 +80,37 @@ data class SportSlice(
     val kcal: Int,
     val seconds: Int,
     val title: String = kind.title,
-    val color: Color = kind.color
+    val color: Color = kind.color,
+    val amount: Int = 0,
+    val sets: Int = 0,
+    val custom: Boolean = false,
+    val customDetail: String = ""
 )
+
+fun SportSlice.measure(): String {
+    if (custom) return customDetail
+    return when (kind) {
+        WorkoutKind.Reading -> if (amount > 0) "$amount стр." else ""
+        WorkoutKind.Pushups, WorkoutKind.Pullups -> if (amount > 0) "$amount раз" else ""
+        WorkoutKind.Dumbbell -> when {
+            sets > 0 && amount > 0 -> "$sets подх. · $amount повт."
+            sets > 0 -> "$sets подх."
+            amount > 0 -> "$amount повт."
+            else -> ""
+        }
+        else -> ""
+    }
+}
+
+fun sportSliceLine(slice: SportSlice): String {
+    val measure = slice.measure()
+    val tail = if (measure.isBlank()) {
+        formatDuration(slice.seconds)
+    } else {
+        "$measure · ${formatDuration(slice.seconds)}"
+    }
+    return "${slice.title} ${formatKcal(slice.kcal)} ккал · $tail"
+}
 
 data class SportDay(val date: LocalDate, val slices: List<SportSlice>) {
     val kcal: Int get() = slices.sumOf { it.kcal }
@@ -96,12 +125,26 @@ fun sportDays(range: ChartRange, today: LocalDate, workouts: List<Workout>): Lis
             .groupBy { if (it.isCustom()) it.displayTitle() else it.kind }
             .map { (_, items) ->
                 val sample = items.first()
+                val custom = sample.isCustom()
+                val kind = if (custom) WorkoutKind.Elliptical else sample.kindOf()
                 SportSlice(
-                    kind = if (sample.isCustom()) WorkoutKind.Elliptical else sample.kindOf(),
+                    kind = kind,
                     kcal = items.sumOf { it.kcal },
                     seconds = items.sumOf { it.spentSeconds() },
                     title = sample.displayTitle(),
-                    color = sample.displayColor()
+                    color = sample.displayColor(),
+                    amount = if (kind == WorkoutKind.Dumbbell && !custom) {
+                        items.sumOf { it.sets.coerceAtLeast(0) * it.amount.coerceAtLeast(0) }
+                    } else {
+                        items.sumOf { it.amount.coerceAtLeast(0) }
+                    },
+                    sets = items.sumOf { it.sets.coerceAtLeast(0) },
+                    custom = custom,
+                    customDetail = if (custom) {
+                        items.map { it.detail() }.filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                    } else {
+                        ""
+                    }
                 )
             }
             .sortedBy { it.title }
