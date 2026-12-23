@@ -681,7 +681,7 @@ private fun SameRow(
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(top = 14.dp)
+            .padding(top = 8.dp)
             .padding(bottom = BlockWall)
     ) {
         Box(
@@ -697,7 +697,7 @@ private fun SameRow(
                 .clip(FaceShape)
                 .background(ButtonFace)
                 .then(press)
-                .padding(vertical = 16.dp),
+                .padding(vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
         Column(
@@ -709,8 +709,8 @@ private fun SameRow(
             Text(
                 text = title,
                 color = if (done && grayDone) Muted else Ink,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Medium,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -740,7 +740,7 @@ private fun SameRow(
                 .padding(horizontal = 14.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text("›", color = ArrowGray, fontSize = 26.sp, fontWeight = FontWeight.Medium)
+            Text("›", color = ArrowGray, fontSize = 22.sp, fontWeight = FontWeight.Medium)
         }
         }
     }
@@ -894,14 +894,14 @@ private fun ShadowButton(
                 .offset(y = drop)
                 .clip(FaceShape)
                 .background(ButtonFace)
-                .padding(vertical = 16.dp),
+                .padding(vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = text,
                 color = Ink,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Medium,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
             )
         }
@@ -1013,7 +1013,7 @@ private fun SilverButton(text: String, arrow: Boolean = false, onClick: () -> Un
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(top = 14.dp)
+            .padding(top = 8.dp)
             .padding(bottom = BlockWall)
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
@@ -1041,7 +1041,7 @@ private fun SilverButton(text: String, arrow: Boolean = false, onClick: () -> Un
                 .offset(y = drop)
                 .clip(FaceShape)
                 .background(ButtonFace)
-                .padding(vertical = 16.dp),
+                .padding(vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -1050,7 +1050,7 @@ private fun SilverButton(text: String, arrow: Boolean = false, onClick: () -> Un
                     .fillMaxWidth()
                     .padding(horizontal = if (arrow) 48.dp else 20.dp),
                 color = Ink,
-                fontSize = 20.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
             )
@@ -1059,7 +1059,7 @@ private fun SilverButton(text: String, arrow: Boolean = false, onClick: () -> Un
                     "›",
                     modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp),
                     color = ArrowGray,
-                    fontSize = 26.sp,
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.Medium
                 )
             }
@@ -1264,7 +1264,7 @@ private fun RoutineSheet(
                 ShadowButton(
                     text = item.text.ifBlank { "Без названия" },
                     wall = if (picked) DoneGreen else Silver,
-                    gap = 14.dp
+                    gap = 8.dp
                 ) { editing = index }
             }
             Spacer(Modifier.height(12.dp))
