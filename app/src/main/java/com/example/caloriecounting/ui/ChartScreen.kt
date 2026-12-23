@@ -229,7 +229,8 @@ fun ChartScreen(
             goal = safeGoal,
             average = average,
             sportAverage = if (withSport) sportAverage else null,
-            skipped = skipped
+            skipped = skipped,
+            totalDays = period.size
         )
         Spacer(Modifier.height(16.dp))
     }
@@ -777,7 +778,8 @@ private fun ChartLegend(
     goal: Int,
     average: Int?,
     sportAverage: Int?,
-    skipped: Int
+    skipped: Int,
+    totalDays: Int
 ) {
     val goalColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
     val averageColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
@@ -807,7 +809,7 @@ private fun ChartLegend(
     }
     Spacer(Modifier.height(8.dp))
     Text(
-        text = "дней не учтено $skipped",
+        text = "дней не учтено $skipped из $totalDays",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
