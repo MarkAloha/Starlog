@@ -14,8 +14,8 @@ android {
         applicationId = "com.example.caloriecounting"
         minSdk = 36
         targetSdk = 37
-        versionCode = 6
-        versionName = "2.3.1"
+        versionCode = 7
+        versionName = "2.4.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
