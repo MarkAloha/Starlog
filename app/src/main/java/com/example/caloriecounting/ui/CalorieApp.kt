@@ -334,7 +334,7 @@ private fun CalorieScaffold(
     var pickedProduct by remember { mutableStateOf<FoundProduct?>(null) }
     var pendingBarcode by remember { mutableStateOf<String?>(null) }
     var formNotice by remember { mutableStateOf<String?>(null) }
-    var chartRange by remember { mutableStateOf<ChartRange>(ChartRange.Last7) }
+    var chartRange by remember { mutableStateOf<ChartRange>(ChartRange.AllTime) }
     var dataNotice by remember { mutableStateOf<String?>(null) }
     var pendingImport by remember { mutableStateOf<DiaryBackup?>(null) }
     var exportJson by remember { mutableStateOf<String?>(null) }
