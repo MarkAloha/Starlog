@@ -13,7 +13,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -22,6 +23,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -63,6 +65,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,7 +75,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -112,6 +117,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import kotlin.math.roundToInt
 import java.time.LocalDate
@@ -799,8 +805,18 @@ private val BarWallShape = RoundedCornerShape(
 
 @Composable
 private fun AppBottomBar(selected: AppTab, onSelect: (AppTab) -> Unit) {
-    val tabs = AppTab.entries
+    val context = LocalContext.current
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val prefs = remember { context.getSharedPreferences("calorie", Context.MODE_PRIVATE) }
+    var order by remember { mutableStateOf(TabOrder.decode(prefs.getString(TabOrderKey, null))) }
+    var shown by remember { mutableStateOf(order) }
     var pressing by remember { mutableStateOf<AppTab?>(null) }
+    var dragging by remember { mutableStateOf<AppTab?>(null) }
+    var dragX by remember { mutableFloatStateOf(0f) }
+    val select by rememberUpdatedState(onSelect)
+    val tabs = shown.mapNotNull { name -> AppTab.entries.find { it.name == name } }
+    val topPad = (8.dp - with(density) { 5.toDp() }).coerceAtLeast(0.dp)
     Box(
         Modifier
             .fillMaxWidth()
@@ -810,9 +826,10 @@ private fun AppBottomBar(selected: AppTab, onSelect: (AppTab) -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(top = 8.dp, bottom = 4.dp)
+                .padding(top = topPad, bottom = 4.dp)
         ) {
-            Box(Modifier.fillMaxWidth().padding(bottom = BarWall)) {
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = BarWall)) {
+                val slotPx = constraints.maxWidth / tabs.size.coerceAtLeast(1).toFloat()
                 Row(
                     Modifier
                         .matchParentSize()
@@ -820,7 +837,7 @@ private fun AppBottomBar(selected: AppTab, onSelect: (AppTab) -> Unit) {
                         .clip(BarWallShape)
                 ) {
                     tabs.forEach { tab ->
-                        val lit = tab == selected || tab == pressing
+                        val lit = tab == selected || tab == pressing || tab == dragging
                         Box(
                             Modifier
                                 .weight(1f)
@@ -829,17 +846,75 @@ private fun AppBottomBar(selected: AppTab, onSelect: (AppTab) -> Unit) {
                         )
                     }
                 }
-                Row(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown()
+                                val current = shown.mapNotNull { name -> AppTab.entries.find { it.name == name } }
+                                if (current.isEmpty()) return@awaitEachGesture
+                                val slot = size.width / current.size.toFloat()
+                                fun indexAt(x: Float) = (x / slot).toInt().coerceIn(0, current.lastIndex)
+                                val startIndex = indexAt(down.position.x)
+                                val startTab = current[startIndex]
+                                pressing = startTab
+                                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                val finishedBeforeHold = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull true
+                                        if (change.changedToUp() || !change.pressed) {
+                                            if (indexAt(change.position.x) == startIndex) select(startTab)
+                                            return@withTimeoutOrNull true
+                                        }
+                                    }
+                                    true
+                                }
+                                if (finishedBeforeHold == true) {
+                                    pressing = null
+                                    return@awaitEachGesture
+                                }
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                dragging = startTab
+                                dragX = down.position.x
+                                var live = current.toMutableList()
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        change.consume()
+                                        dragX = change.position.x
+                                        val target = indexAt(dragX)
+                                        val from = live.indexOf(startTab)
+                                        if (from >= 0 && target != from) {
+                                            live = TabOrder.move(live.map { it.name }, from, target)
+                                                .mapNotNull { name -> AppTab.entries.find { it.name == name } }
+                                                .toMutableList()
+                                            shown = live.map { it.name }
+                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                        }
+                                        if (change.changedToUp() || !change.pressed) break
+                                    }
+                                } finally {
+                                    order = live.map { it.name }
+                                    shown = order
+                                    prefs.edit().putString(TabOrderKey, TabOrder.encode(order)).apply()
+                                    dragging = null
+                                    pressing = null
+                                }
+                            }
+                        }
+                ) {
                     tabs.forEachIndexed { index, tab ->
+                        val shift = if (tab == dragging) dragX - (index + 0.5f) * slotPx else 0f
                         BarSlice(
                             label = tab.label,
-                            selected = tab == selected,
-                            pressing = tab == pressing,
+                            held = tab == pressing || tab == dragging,
                             first = index == 0,
                             last = index == tabs.lastIndex,
-                            onPress = { pressing = tab },
-                            onRelease = { pressing = null },
-                            onClick = { onSelect(tab) }
+                            shiftX = shift,
+                            raised = tab == dragging
                         )
                     }
                 }
@@ -848,23 +923,17 @@ private fun AppBottomBar(selected: AppTab, onSelect: (AppTab) -> Unit) {
     }
 }
 
+private const val TabOrderKey = "tab_order"
+
 @Composable
 private fun RowScope.BarSlice(
     label: String,
-    selected: Boolean,
-    pressing: Boolean,
+    held: Boolean,
     first: Boolean,
     last: Boolean,
-    onPress: () -> Unit,
-    onRelease: () -> Unit,
-    onClick: () -> Unit
+    shiftX: Float,
+    raised: Boolean
 ) {
-    val view = LocalView.current
-    val click by rememberUpdatedState(onClick)
-    val press by rememberUpdatedState(onPress)
-    val release by rememberUpdatedState(onRelease)
-    var held by remember { mutableStateOf(false) }
-    val lit = held || selected || pressing
     val drop by animateDpAsState(if (held) BarPress else 0.dp, tween(160), label = "tab-press")
     val shape = RoundedCornerShape(
         topStart = if (first) 18.dp else 0.dp,
@@ -873,29 +942,17 @@ private fun RowScope.BarSlice(
     Box(
         Modifier
             .weight(1f)
+            .zIndex(if (raised) 1f else 0f)
+            .offset { IntOffset(shiftX.roundToInt(), 0) }
             .offset(y = drop)
             .clip(shape)
             .background(BarFace)
-            .pointerInput(Unit) {
-                detectTapGestures(onPress = {
-                    held = true
-                    press()
-                    try {
-                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                        val inside = tryAwaitRelease()
-                        if (inside) click()
-                    } finally {
-                        held = false
-                        release()
-                    }
-                })
-            }
             .padding(vertical = 8.dp, horizontal = 2.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            color = if (lit) BarDone else BarInk,
+            color = BarInk,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
