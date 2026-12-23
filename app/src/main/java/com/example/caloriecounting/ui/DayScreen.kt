@@ -207,6 +207,7 @@ fun DayScreen(
                 adding = { title, detail -> onAddTask(today, TaskDay, title, detail) }
                 addingPlace = today to TaskDay
             },
+            plan = { planOpen = true },
             modifier = Modifier.fillMaxSize()
         )
         PhaseHold -> HoldPage(
