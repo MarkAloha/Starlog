@@ -274,7 +274,11 @@ fun WeightScreen(
             }
         )
         Spacer(Modifier.height(8.dp))
-        WeightAxis(windowStart, end, Modifier.padding(start = WeightAxisWidth))
+        WeightAxis(
+            windowStart,
+            end,
+            Modifier.padding(start = WeightAxisWidth + WeightPointInset, end = WeightPointInset)
+        )
         if (sorted.isNotEmpty() && !fullPeriod) {
             Text(
                 text = "Тяни график вправо — предыдущие дни.",
@@ -450,10 +454,10 @@ private fun WeightAreaChart(
             .onSizeChanged { chartSize = it }
             .pointerInput(inWindow, windowStart, windowEnd, low, high, windowDays) {
                 val hit = 22.dp.toPx()
-                val startDate = windowStart.toEpochDay().toFloat()
-                val endDate = windowEnd.toEpochDay().toFloat().coerceAtLeast(startDate + 1f)
-                fun xOf(date: LocalDate) =
-                    (date.toEpochDay() - startDate) / (endDate - startDate) * size.width
+                val inset = WeightPointInset.toPx()
+                val startDay = windowStart.toEpochDay()
+                val endDay = windowEnd.toEpochDay()
+                fun xOf(date: LocalDate) = chartX(date.toEpochDay(), startDay, endDay, size.width.toFloat(), inset)
                 fun yOf(tenths: Int) = size.height * yFraction(tenths, low, high)
                 awaitEachGesture {
                     val down = awaitFirstDown()
@@ -474,7 +478,7 @@ private fun WeightAreaChart(
                         if (dragged) {
                             change.consume()
                             carry -= dx
-                            val dayWidth = size.width / (windowDays - 1).coerceAtLeast(1).toFloat()
+                            val dayWidth = (size.width - inset * 2f) / (windowDays - 1).coerceAtLeast(1).toFloat()
                             if (dayWidth > 0f) {
                                 val days = (carry / dayWidth).toInt()
                                 if (days != 0) {
@@ -505,10 +509,10 @@ private fun WeightAreaChart(
                 }
             }
     ) {
-        val startDate = windowStart.toEpochDay().toFloat()
-        val endDate = windowEnd.toEpochDay().toFloat().coerceAtLeast(startDate + 1f)
-        fun xOf(date: LocalDate) =
-            (date.toEpochDay() - startDate) / (endDate - startDate) * size.width
+        val inset = WeightPointInset.toPx()
+        val startDay = windowStart.toEpochDay()
+        val endDay = windowEnd.toEpochDay()
+        fun xOf(date: LocalDate) = chartX(date.toEpochDay(), startDay, endDay, size.width, inset)
         fun yOf(tenths: Int) = size.height * yFraction(tenths, low, high)
 
         fun guide(tenths: Int) {
@@ -568,9 +572,13 @@ private fun WeightAreaChart(
     }
         val picked = inWindow.firstOrNull { it.id == pickedId }
         if (picked != null && chartSize.width > 0 && chartSize.height > 0) {
-            val startDate = windowStart.toEpochDay().toFloat()
-            val endDate = windowEnd.toEpochDay().toFloat().coerceAtLeast(startDate + 1f)
-            val x = (picked.weighedOn().toEpochDay() - startDate) / (endDate - startDate) * chartSize.width
+            val x = chartX(
+                picked.weighedOn().toEpochDay(),
+                windowStart.toEpochDay(),
+                windowEnd.toEpochDay(),
+                chartSize.width.toFloat(),
+                with(density) { WeightPointInset.toPx() }
+            )
             val y = chartSize.height * yFraction(picked.tenths, low, high)
             val label = "${formatKg(picked.tenths)} кг"
             Text(
@@ -757,6 +765,20 @@ private val trendMonth: DateTimeFormatter =
 private const val WeightWindowDays = 50L
 private val WeightAxisWidth = 44.dp
 private val WeightChartHeight = 340.dp
+private val WeightPointInset = 8.dp
+
+internal fun chartX(
+    day: Long,
+    startDay: Long,
+    endDay: Long,
+    width: Float,
+    inset: Float
+): Float {
+    val span = (width - inset * 2f).coerceAtLeast(1f)
+    val start = startDay.toFloat()
+    val end = endDay.toFloat().coerceAtLeast(start + 1f)
+    return inset + (day - startDay).toFloat() / (end - start) * span
+}
 
 internal fun nearestChartPoint(
     xs: FloatArray,
