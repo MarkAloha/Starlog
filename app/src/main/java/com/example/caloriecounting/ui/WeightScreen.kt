@@ -3,7 +3,6 @@ package com.example.caloriecounting.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +28,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -42,19 +42,27 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import com.example.caloriecounting.ui.theme.Stamp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.time.temporal.WeekFields
 import java.util.Locale
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 @Composable
@@ -381,7 +389,12 @@ private fun WeightAreaChart(
 ) {
     val ink = MaterialTheme.colorScheme.onBackground
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val labelFill = MaterialTheme.colorScheme.surfaceVariant
     val onDrag = rememberUpdatedState(onDragDays)
+    val density = LocalDensity.current
+    var pickedId by remember { mutableLongStateOf(Long.MIN_VALUE) }
+    var chartSize by remember { mutableStateOf(IntSize.Zero) }
+    var labelSize by remember { mutableStateOf(IntSize.Zero) }
     if (points.isEmpty()) {
         Text(
             text = "Запиши вес, и здесь появится линия.",
@@ -431,17 +444,60 @@ private fun WeightAreaChart(
         modifier = Modifier
             .padding(start = WeightAxisWidth)
             .fillMaxSize()
-            .pointerInput(windowDays) {
-                var carry = 0f
-                detectHorizontalDragGestures { change, amount ->
-                    change.consume()
-                    carry -= amount
-                    val dayWidth = size.width / (windowDays - 1).coerceAtLeast(1).toFloat()
-                    if (dayWidth <= 0f) return@detectHorizontalDragGestures
-                    val days = (carry / dayWidth).toInt()
-                    if (days != 0) {
-                        carry -= days * dayWidth
-                        onDrag.value(days)
+            .onSizeChanged { chartSize = it }
+            .pointerInput(inWindow, windowStart, windowEnd, low, high, windowDays) {
+                val hit = 22.dp.toPx()
+                val startDate = windowStart.toEpochDay().toFloat()
+                val endDate = windowEnd.toEpochDay().toFloat().coerceAtLeast(startDate + 1f)
+                fun xOf(date: LocalDate) =
+                    (date.toEpochDay() - startDate) / (endDate - startDate) * size.width
+                fun yOf(tenths: Int) = size.height * yFraction(tenths, low, high)
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    var dragged = false
+                    var scrolled = false
+                    var carry = 0f
+                    var lastX = down.position.x
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        val dx = change.position.x - lastX
+                        val shiftX = change.position.x - down.position.x
+                        val shiftY = change.position.y - down.position.y
+                        if (!dragged && !scrolled && hypot(shiftX, shiftY) > viewConfiguration.touchSlop) {
+                            if (kotlin.math.abs(shiftX) >= kotlin.math.abs(shiftY)) dragged = true
+                            else scrolled = true
+                        }
+                        if (dragged) {
+                            change.consume()
+                            carry -= dx
+                            val dayWidth = size.width / (windowDays - 1).coerceAtLeast(1).toFloat()
+                            if (dayWidth > 0f) {
+                                val days = (carry / dayWidth).toInt()
+                                if (days != 0) {
+                                    carry -= days * dayWidth
+                                    onDrag.value(days)
+                                }
+                            }
+                        }
+                        lastX = change.position.x
+                        if (change.changedToUp() || !change.pressed) {
+                            if (!dragged && !scrolled) {
+                                val index = nearestChartPoint(
+                                    xs = FloatArray(inWindow.size) { xOf(inWindow[it].weighedOn()) },
+                                    ys = FloatArray(inWindow.size) { yOf(inWindow[it].tenths) },
+                                    tapX = change.position.x,
+                                    tapY = change.position.y,
+                                    maxDistance = hit
+                                )
+                                pickedId = if (index < 0 || inWindow[index].id == pickedId) {
+                                    Long.MIN_VALUE
+                                } else {
+                                    inWindow[index].id
+                                }
+                            }
+                            break
+                        }
                     }
                 }
             }
@@ -493,18 +549,51 @@ private fun WeightAreaChart(
             style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
         )
         inWindow.forEach { point ->
+            val center = Offset(xOf(point.weighedOn()), yOf(point.tenths))
+            val chosen = point.id == pickedId
             drawCircle(
                 color = Stamp,
-                radius = 5.dp.toPx(),
-                center = Offset(xOf(point.weighedOn()), yOf(point.tenths))
+                radius = if (chosen) 7.dp.toPx() else 5.dp.toPx(),
+                center = center
             )
             drawCircle(
                 color = ink,
-                radius = 2.dp.toPx(),
-                center = Offset(xOf(point.weighedOn()), yOf(point.tenths))
+                radius = if (chosen) 3.dp.toPx() else 2.dp.toPx(),
+                center = center
             )
         }
     }
+        val picked = inWindow.firstOrNull { it.id == pickedId }
+        if (picked != null && chartSize.width > 0 && chartSize.height > 0) {
+            val startDate = windowStart.toEpochDay().toFloat()
+            val endDate = windowEnd.toEpochDay().toFloat().coerceAtLeast(startDate + 1f)
+            val x = (picked.weighedOn().toEpochDay() - startDate) / (endDate - startDate) * chartSize.width
+            val y = chartSize.height * yFraction(picked.tenths, low, high)
+            val label = "${formatKg(picked.tenths)} кг"
+            Text(
+                text = label,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .onSizeChanged { labelSize = it }
+                    .offset {
+                        val axis = with(density) { WeightAxisWidth.roundToPx() }
+                        val pad = with(density) { 8.dp.roundToPx() }
+                        val labelW = labelSize.width
+                        val labelH = labelSize.height
+                        val left = (axis + x.roundToInt() - labelW / 2)
+                            .coerceIn(axis, (axis + chartSize.width - labelW).coerceAtLeast(axis))
+                        val above = y.roundToInt() - labelH - pad
+                        val top = if (above >= 0) above else (y.roundToInt() + pad).coerceAtMost((chartSize.height - labelH).coerceAtLeast(0))
+                        IntOffset(left, top)
+                    }
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(labelFill)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                color = ink,
+                fontSize = 13.sp,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -627,6 +716,25 @@ private val axisMonth: DateTimeFormatter =
 private const val WeightWindowDays = 50L
 private val WeightAxisWidth = 44.dp
 private val WeightChartHeight = 340.dp
+
+internal fun nearestChartPoint(
+    xs: FloatArray,
+    ys: FloatArray,
+    tapX: Float,
+    tapY: Float,
+    maxDistance: Float
+): Int {
+    var best = -1
+    var bestDistance = maxDistance
+    for (index in xs.indices) {
+        val distance = hypot(xs[index] - tapX, ys[index] - tapY)
+        if (distance <= bestDistance) {
+            best = index
+            bestDistance = distance
+        }
+    }
+    return best
+}
 
 private fun yFraction(tenths: Int, low: Int, high: Int): Float {
     val span = (high - low).coerceAtLeast(1)
