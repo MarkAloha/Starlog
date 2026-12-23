@@ -282,6 +282,9 @@ fun WeightScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        if (startTenths > goalTenths) {
+            WeightTrends(sorted)
+        }
         Spacer(Modifier.height(20.dp))
         sorted.groupBy { it.weighedOn().year }.entries.reversed().forEach { (year, items) ->
             Text(
@@ -598,6 +601,41 @@ private fun WeightAreaChart(
 }
 
 @Composable
+private fun WeightTrends(points: List<WeighIn>) {
+    val months = monthWeightChanges(points).asReversed()
+    val average = averageMonthlyLossTenths(points)
+    if (months.isEmpty() && average == null) return
+    Spacer(Modifier.height(16.dp))
+    Text(
+        text = "Тенденции",
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onBackground
+    )
+    if (average != null) {
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "За всё время в среднем ${signedKg(average)} в месяц",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+    months.forEach { change ->
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "${change.month.atDay(1).format(trendMonth)}: ${signedKg(-change.deltaTenths)}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+private fun signedKg(lossTenths: Int): String = when {
+    lossTenths > 0 -> "−${formatKg(lossTenths)} кг"
+    lossTenths < 0 -> "+${formatKg(-lossTenths)} кг"
+    else -> "без изменений"
+}
+
+@Composable
 private fun WeightAxis(start: LocalDate, end: LocalDate, modifier: Modifier = Modifier) {
     val months = generateSequence(java.time.YearMonth.from(start)) { it.plusMonths(1) }
         .takeWhile { !it.isAfter(java.time.YearMonth.from(end)) }
@@ -712,6 +750,9 @@ private val historyDate: DateTimeFormatter =
 
 private val axisMonth: DateTimeFormatter =
     DateTimeFormatter.ofPattern("LLL yyyy", Locale.forLanguageTag("ru"))
+
+private val trendMonth: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("LLLL yyyy", Locale.forLanguageTag("ru"))
 
 private const val WeightWindowDays = 50L
 private val WeightAxisWidth = 44.dp
