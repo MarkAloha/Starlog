@@ -1,9 +1,10 @@
 package com.example.caloriecounting.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.size
@@ -31,20 +32,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -397,34 +406,30 @@ private fun DayBars(
         Column(Modifier.fillMaxWidth()) {
             StarRow(counts.map { it.first }, starred, fit)
             Spacer(Modifier.height(2.dp))
-            Row(
+            val dates = counts.map { it.first }
+            ChartTapCanvas(
+                dates = dates,
+                fit = fit,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(chartHeight),
-                horizontalArrangement = Arrangement.spacedBy(fit.gap),
-                verticalAlignment = Alignment.Bottom
+                onSelectDay = onSelectDay
             ) {
-                counts.forEach { (date, count) ->
-                    val fraction = if (count <= 0) 0f else (count / maxScale.toFloat()).coerceIn(0.04f, 1f)
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(fit.corner))
-                            .clickable { onSelectDay(date) },
-                        verticalArrangement = Arrangement.Bottom,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        if (count > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(chartHeight * fraction)
-                                    .clip(RoundedCornerShape(topStart = fit.barCorner, topEnd = fit.barCorner))
-                                    .background(bar)
-                            )
-                        }
-                    }
+                val gapPx = fit.gap.toPx()
+                val radius = fit.barCorner.toPx()
+                counts.forEachIndexed { index, (_, count) ->
+                    if (count <= 0) return@forEachIndexed
+                    val fraction = (count / maxScale.toFloat()).coerceIn(0.04f, 1f)
+                    val slot = chartSlot(index, counts.size, size.width, gapPx)
+                    val barHeight = size.height * fraction
+                    drawTopRoundBar(
+                        color = bar,
+                        left = slot.first,
+                        top = size.height - barHeight,
+                        width = slot.second,
+                        height = barHeight,
+                        radius = radius
+                    )
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -600,41 +605,34 @@ private fun SportBars(
         Column(Modifier.fillMaxWidth()) {
             StarRow(days.map { it.date }, starred, fit)
             Spacer(Modifier.height(2.dp))
-            Row(
+            ChartTapCanvas(
+                dates = days.map { it.date },
+                fit = fit,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(chartHeight),
-                horizontalArrangement = Arrangement.spacedBy(fit.gap),
-                verticalAlignment = Alignment.Bottom
+                onSelectDay = onSelectDay
             ) {
-                days.forEach { day ->
-                    val fraction = if (day.kcal <= 0) 0f else (day.kcal / maxScale.toFloat()).coerceIn(0.04f, 1f)
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(fit.corner))
-                            .clickable { onSelectDay(day.date) },
-                        verticalArrangement = Arrangement.Bottom,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        val painted = day.slices.filter { it.kcal > 0 }
-                        if (painted.isNotEmpty()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(chartHeight * fraction)
-                                    .clip(RoundedCornerShape(topStart = fit.barCorner, topEnd = fit.barCorner))
-                            ) {
-                                painted.forEach { slice ->
-                                    Box(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .weight(slice.kcal.coerceAtLeast(1).toFloat())
-                                            .background(slice.color)
-                                    )
-                                }
-                            }
+                val gapPx = fit.gap.toPx()
+                val radius = fit.barCorner.toPx()
+                days.forEachIndexed { index, day ->
+                    val painted = day.slices.filter { it.kcal > 0 }
+                    if (painted.isEmpty()) return@forEachIndexed
+                    val fraction = (day.kcal / maxScale.toFloat()).coerceIn(0.04f, 1f)
+                    val slot = chartSlot(index, days.size, size.width, gapPx)
+                    val barHeight = size.height * fraction
+                    val top = size.height - barHeight
+                    val weight = painted.sumOf { it.kcal.coerceAtLeast(1) }.toFloat()
+                    clipPath(topRoundBarPath(slot.first, top, slot.second, barHeight, radius)) {
+                        var y = top
+                        painted.forEach { slice ->
+                            val sliceHeight = barHeight * slice.kcal.coerceAtLeast(1) / weight
+                            drawRect(
+                                color = slice.color,
+                                topLeft = Offset(slot.first, y),
+                                size = Size(slot.second, sliceHeight)
+                            )
+                            y += sliceHeight
                         }
                     }
                 }
@@ -846,51 +844,35 @@ private fun Bars(
                             }
                         }
                 ) {
-                    Row(
+                    ChartTapCanvas(
+                        dates = days.map { it.date },
+                        fit = fit,
                         modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(fit.gap),
-                        verticalAlignment = Alignment.Bottom
+                        onSelectDay = onSelectDay
                     ) {
-                        days.forEach { day ->
-                            val fraction = if (day.kcal <= 0) {
-                                0f
-                            } else {
-                                (day.kcal / maxScale.toFloat()).coerceIn(0.04f, 1f)
-                            }
-                            val burn = (sportByDate[day.date] ?: 0).coerceIn(0, day.kcal.coerceAtLeast(0))
-                            val burnFraction = if (day.kcal <= 0) 0f else burn / day.kcal.toFloat()
-                            val selected = day.date == selectedDay
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .clip(RoundedCornerShape(fit.corner))
-                                    .clickable { onSelectDay(day.date) },
-                                verticalArrangement = Arrangement.Bottom,
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(chartHeight * fraction)
-                                        .clip(RoundedCornerShape(topStart = fit.barCorner, topEnd = fit.barCorner))
-                                ) {
-                                    if (burn > 0) {
-                                        Box(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .weight(burnFraction.coerceAtLeast(0.001f))
-                                                .background(SportBurn)
-                                        )
-                                    }
-                                    if (day.kcal - burn > 0 || burn == 0) {
-                                        Box(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .weight((1f - burnFraction).coerceAtLeast(0.001f))
-                                                .background(if (selected) active else idle)
-                                        )
-                                    }
+                        val gapPx = fit.gap.toPx()
+                        val radius = fit.barCorner.toPx()
+                        days.forEachIndexed { index, day ->
+                            if (day.kcal <= 0) return@forEachIndexed
+                            val fraction = (day.kcal / maxScale.toFloat()).coerceIn(0.04f, 1f)
+                            val burn = (sportByDate[day.date] ?: 0).coerceIn(0, day.kcal)
+                            val burnFraction = burn / day.kcal.toFloat()
+                            val slot = chartSlot(index, days.size, size.width, gapPx)
+                            val barHeight = size.height * fraction
+                            val top = size.height - barHeight
+                            val path = topRoundBarPath(slot.first, top, slot.second, barHeight, radius)
+                            clipPath(path) {
+                                drawRect(
+                                    color = if (day.date == selectedDay) active else idle,
+                                    topLeft = Offset(slot.first, top),
+                                    size = Size(slot.second, barHeight)
+                                )
+                                if (burn > 0) {
+                                    drawRect(
+                                        color = SportBurn,
+                                        topLeft = Offset(slot.first, top),
+                                        size = Size(slot.second, barHeight * burnFraction)
+                                    )
                                 }
                             }
                         }
@@ -1061,28 +1043,28 @@ private fun chartFit(count: Int, width: Dp): ChartFit {
 
 @Composable
 private fun StarRow(days: List<LocalDate>, starred: Set<LocalDate>, fit: ChartFit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(fit.gap)
+    val measurer = rememberTextMeasurer()
+    val showStars = fit.barWidth >= 6.dp && days.any { it in starred }
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .height(16.dp)
+            .semantics { if (showStars) contentDescription = "Звёзды за дни" }
     ) {
-        days.forEach { date ->
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(16.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                if (date in starred && fit.barWidth >= 6.dp) {
-                    Text(
-                        text = "★",
-                        color = StarYellow,
-                        fontSize = fit.starSize,
-                        lineHeight = fit.starSize,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.semantics { contentDescription = "Звезда за день" }
-                    )
-                }
-            }
+        if (!showStars) return@Canvas
+        val gapPx = fit.gap.toPx()
+        val style = TextStyle(color = StarYellow, fontSize = fit.starSize, lineHeight = fit.starSize)
+        val star = measurer.measure("★", style)
+        days.forEachIndexed { index, date ->
+            if (date !in starred) return@forEachIndexed
+            val slot = chartSlot(index, days.size, size.width, gapPx)
+            drawText(
+                star,
+                topLeft = Offset(
+                    slot.first + (slot.second - star.size.width) / 2f,
+                    (size.height - star.size.height) / 2f
+                )
+            )
         }
     }
 }
@@ -1095,41 +1077,50 @@ private fun DayLabelRow(
     fit: ChartFit,
     idle: Color
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(fit.gap)
+    val measurer = rememberTextMeasurer()
+    val selectedColor = MaterialTheme.colorScheme.primary
+    val todayColor = MaterialTheme.colorScheme.onBackground
+    val fontSize = if (fit.barWidth >= 14.dp) 10.sp else 8.sp
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .height(16.dp)
     ) {
+        val gapPx = fit.gap.toPx()
+        val compact = fit.barWidth < 8.dp
         dates.forEachIndexed { index, date ->
             val selected = date == selectedDay
-            val compact = fit.barWidth < 8.dp
-            val text = when {
-                compact && index == dates.lastIndex -> date.dayOfMonth.toString()
-                compact && (index == 0 || date.dayOfMonth == 1) -> date.monthShort()
-                compact -> ""
-                fit.labelStep == 1 ||
-                    selected ||
-                    index == 0 ||
-                    index == dates.lastIndex ||
-                    index % fit.labelStep == 0 -> date.dayOfMonth.toString()
-                else -> ""
+            val text = chartDayLabel(dates, index, selected, fit.labelStep, compact)
+            if (text.isEmpty()) return@forEachIndexed
+            val color = when {
+                selected -> selectedColor
+                date == today -> todayColor
+                else -> idle
             }
-            Text(
-                text = text,
-                modifier = Modifier
-                    .weight(1f)
-                    .then(if (compact) Modifier else Modifier.clipToBounds()),
-                fontSize = if (fit.barWidth >= 14.dp) 10.sp else 8.sp,
-                lineHeight = 12.sp,
-                color = when {
-                    selected -> MaterialTheme.colorScheme.primary
-                    date == today -> MaterialTheme.colorScheme.onBackground
-                    else -> idle
-                },
-                textAlign = TextAlign.Center,
+            val layout = measurer.measure(
+                text,
+                TextStyle(color = color, fontSize = fontSize, lineHeight = 12.sp),
                 maxLines = 1,
-                overflow = if (compact) TextOverflow.Visible else TextOverflow.Clip,
-                softWrap = false
+                softWrap = false,
+                overflow = if (compact) TextOverflow.Visible else TextOverflow.Clip
             )
+            val slot = chartSlot(index, dates.size, size.width, gapPx)
+            val x = slot.first + (slot.second - layout.size.width) / 2f
+            val labelX = if (compact) {
+                x.coerceIn(0f, (size.width - layout.size.width).coerceAtLeast(0f))
+            } else {
+                x
+            }
+            val labelTop = Offset(labelX, (size.height - layout.size.height) / 2f)
+            if (!compact) {
+                clipPath(Path().apply {
+                    addRect(Rect(slot.first, 0f, slot.first + slot.second, size.height))
+                }) {
+                    drawText(layout, topLeft = labelTop)
+                }
+            } else {
+                drawText(layout, topLeft = labelTop)
+            }
         }
     }
 }
@@ -1139,6 +1130,100 @@ private val monthShortFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("L
 
 private fun LocalDate.monthShort(): String =
     format(monthShortFormat).replace(".", "").take(3)
+
+@Composable
+private fun ChartTapCanvas(
+    dates: List<LocalDate>,
+    fit: ChartFit,
+    modifier: Modifier,
+    onSelectDay: (LocalDate) -> Unit,
+    draw: DrawScope.() -> Unit
+) {
+    val onSelect = rememberUpdatedState(onSelectDay)
+    val currentDates = rememberUpdatedState(dates)
+    Canvas(
+        modifier.pointerInput(dates.size, fit.gap) {
+            detectTapGestures { offset ->
+                val list = currentDates.value
+                if (list.isEmpty()) return@detectTapGestures
+                val index = chartSlotIndex(
+                    x = offset.x,
+                    width = size.width.toFloat(),
+                    count = list.size,
+                    gapPx = fit.gap.toPx()
+                )
+                onSelect.value(list[index])
+            }
+        },
+        onDraw = draw
+    )
+}
+
+internal fun chartSlotIndex(x: Float, width: Float, count: Int, gapPx: Float): Int {
+    if (count <= 1 || width <= 0f) return 0
+    val bar = chartSlot(0, count, width, gapPx).second
+    val stride = bar + gapPx.coerceAtLeast(0f)
+    if (stride <= 0f) return 0
+    return (x / stride).toInt().coerceIn(0, count - 1)
+}
+
+private fun chartSlot(index: Int, count: Int, width: Float, gapPx: Float): Pair<Float, Float> {
+    val n = count.coerceAtLeast(1)
+    val gap = if (n <= 1) 0f else gapPx.coerceAtLeast(0f)
+    val bar = ((width - gap * (n - 1)) / n).coerceAtLeast(0f)
+    return (index.coerceIn(0, n - 1) * (bar + gap)) to bar
+}
+
+private fun chartDayLabel(
+    dates: List<LocalDate>,
+    index: Int,
+    selected: Boolean,
+    labelStep: Int,
+    compact: Boolean
+): String {
+    val date = dates[index]
+    return when {
+        compact && index == dates.lastIndex -> date.dayOfMonth.toString()
+        compact && (index == 0 || date.dayOfMonth == 1) -> date.monthShort()
+        compact -> ""
+        labelStep == 1 ||
+            selected ||
+            index == 0 ||
+            index == dates.lastIndex ||
+            index % labelStep == 0 -> date.dayOfMonth.toString()
+        else -> ""
+    }
+}
+
+private fun topRoundBarPath(
+    left: Float,
+    top: Float,
+    width: Float,
+    height: Float,
+    radius: Float
+): Path {
+    val r = minOf(radius, width / 2f, height / 2f).coerceAtLeast(0f)
+    return Path().apply {
+        moveTo(left, top + height)
+        lineTo(left, top + r)
+        quadraticTo(left, top, left + r, top)
+        lineTo(left + width - r, top)
+        quadraticTo(left + width, top, left + width, top + r)
+        lineTo(left + width, top + height)
+        close()
+    }
+}
+
+private fun DrawScope.drawTopRoundBar(
+    color: Color,
+    left: Float,
+    top: Float,
+    width: Float,
+    height: Float,
+    radius: Float
+) {
+    drawPath(topRoundBarPath(left, top, width, height, radius), color)
+}
 
 private fun DrawScope.drawChartLine(
     maxScale: Int,
