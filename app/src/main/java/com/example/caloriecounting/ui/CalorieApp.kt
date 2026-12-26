@@ -155,6 +155,7 @@ fun CalorieApp(openChart: Boolean = false) {
     val calendarEntries by viewModel.calendarEntries.collectAsState(emptyList())
     val monthNotes by viewModel.monthNotes.collectAsState(emptyList())
     val morning by viewModel.morning.collectAsState()
+    val routineDoneAt by viewModel.routineDoneAt.collectAsState()
     val daySession by viewModel.session.collectAsState()
     val dayReport by viewModel.dayReport.collectAsState()
     val redStars by viewModel.redStars.collectAsState()
@@ -210,6 +211,7 @@ fun CalorieApp(openChart: Boolean = false) {
         onSaveCalendarDay = viewModel::saveCalendarDay,
         onSaveMonthNote = viewModel::saveMonthNote,
         morning = morning,
+        routineDoneAt = routineDoneAt,
         onStartMorning = viewModel::beginDay,
         onFinishDay = viewModel::finishDayStage,
         onFinishSecond = viewModel::finishSecondStage,
@@ -285,6 +287,7 @@ private fun CalorieScaffold(
     onSaveCalendarDay: (LocalDate, List<DayDraft>) -> Unit = { _, _ -> },
     onSaveMonthNote: (YearMonth, String) -> Unit = { _, _ -> },
     morning: MorningPlan = MorningPlan(),
+    routineDoneAt: Map<Long, Long> = emptyMap(),
     onStartMorning: () -> Unit = {},
     onFinishDay: () -> Unit = {},
     onFinishSecond: () -> Unit = {},
@@ -462,6 +465,11 @@ private fun CalorieScaffold(
     val bodyKg = (weighIns.maxByOrNull { it.weighedAt }?.tenths ?: startWeight) / 10.0
     val earliest = today.minusYears(1)
     val shownDays = chartDays(chartRange, today, entries)
+    val dayEarliest = (
+        calendarEntries.filter { it.state != com.example.caloriecounting.data.TaskDeleted }.map { LocalDate.ofEpochDay(it.day) } +
+            routineDoneAt.keys.map { LocalDate.ofEpochDay(it) }
+        ).minOrNull() ?: today
+    val dayDates = shownDates(chartRange, today, dayEarliest)
     val starred = remember(entries, workouts, goalHistory, starRules, goal) {
         starDates(entries, workouts, goalHistory, starRules, goal)
     }
@@ -675,6 +683,9 @@ private fun CalorieScaffold(
                 entries = entries,
                 workouts = workouts,
                 weighIns = weighIns,
+                calendar = calendarEntries,
+                routineDoneAt = routineDoneAt,
+                dayDates = dayDates,
                 startWeight = startWeight,
                 goalWeight = goalWeight,
                 onLogWeight = onLogWeight,

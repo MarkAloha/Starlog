@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.example.caloriecounting.R
+import com.example.caloriecounting.data.CalendarEntry
+import com.example.caloriecounting.data.completedTasksOn
 import androidx.compose.ui.unit.sp
 import kotlin.math.ceil
 import java.time.LocalDate
@@ -58,7 +60,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
-enum class ChartTopic { Food, Sport, Weight }
+enum class ChartTopic { Food, Sport, Weight, Day }
 
 @Composable
 fun ChartScreen(
@@ -76,6 +78,9 @@ fun ChartScreen(
     entries: List<FoodEntry> = emptyList(),
     workouts: List<Workout> = emptyList(),
     weighIns: List<WeighIn> = emptyList(),
+    calendar: List<CalendarEntry> = emptyList(),
+    routineDoneAt: Map<Long, Long> = emptyMap(),
+    dayDates: List<LocalDate> = emptyList(),
     startWeight: Int = 700,
     goalWeight: Int = 700,
     onLogWeight: (LocalDate, Int) -> Unit = { _, _ -> },
@@ -189,6 +194,18 @@ fun ChartScreen(
             Spacer(Modifier.height(16.dp))
             return@Column
         }
+        if (topic == ChartTopic.Day) {
+            DayChart(
+                dates = dayDates.ifEmpty { days.map { it.date } },
+                calendar = calendar,
+                routineDoneAt = routineDoneAt,
+                selectedDay = selectedDay,
+                starred = starred,
+                onSelectDay = onSelectDay
+            )
+            Spacer(Modifier.height(16.dp))
+            return@Column
+        }
         Spacer(Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -235,7 +252,7 @@ fun ChartScreen(
         Spacer(Modifier.height(16.dp))
     }
     val opened = detailDay
-    if (opened != null) {
+    if (opened != null && topic != ChartTopic.Day) {
         DayDetailDialog(
             date = opened,
             topic = topic,
@@ -259,6 +276,7 @@ private fun TopicSwitch(topic: ChartTopic, onTopic: (ChartTopic) -> Unit) {
         TopicChip("Еда", topic == ChartTopic.Food) { onTopic(ChartTopic.Food) }
         TopicChip("Спорт", topic == ChartTopic.Sport) { onTopic(ChartTopic.Sport) }
         TopicChip("Вес", topic == ChartTopic.Weight) { onTopic(ChartTopic.Weight) }
+        TopicChip("День", topic == ChartTopic.Day) { onTopic(ChartTopic.Day) }
     }
 }
 
@@ -285,6 +303,155 @@ private fun RowScope.TopicChip(title: String, selected: Boolean, onClick: () -> 
                 MaterialTheme.colorScheme.onSurfaceVariant
             }
         )
+    }
+}
+
+@Composable
+private fun DayChart(
+    dates: List<LocalDate>,
+    calendar: List<CalendarEntry>,
+    routineDoneAt: Map<Long, Long>,
+    selectedDay: LocalDate,
+    starred: Set<LocalDate>,
+    onSelectDay: (LocalDate) -> Unit
+) {
+    val today = LocalDate.now()
+    val counts = dates.map { date -> date to completedTasksOn(calendar, date.toEpochDay()) }
+    val period = counts.filter { it.first != today }
+    val doneDays = period.count { it.second > 0 }
+    val average = if (doneDays == 0) null else period.filter { it.second > 0 }.map { it.second }.average().roundToInt()
+    val routineDays = period.count { it.first.toEpochDay() in routineDoneAt }
+    val selected = dates.firstOrNull { it == selectedDay } ?: dates.lastOrNull() ?: today
+    val selectedCount = completedTasksOn(calendar, selected.toEpochDay())
+    val routineAt = routineDoneAt[selected.toEpochDay()]
+    val maxScale = (counts.maxOfOrNull { it.second } ?: 0).coerceAtLeast(1)
+    val span = chartSpan(counts.map { DayTotal(it.first, it.second) })
+
+    Spacer(Modifier.height(8.dp))
+    Text(
+        text = selected.monthDayLabel(),
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onBackground
+    )
+    Text(
+        text = "выполнено заданий: $selectedCount",
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onBackground
+    )
+    Text(
+        text = if (routineAt == null) "рутина не выполнена" else "рутина выполнена в ${routineClock(routineAt)}",
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onBackground
+    )
+    Spacer(Modifier.height(12.dp))
+    if (average != null) {
+        Text(
+            text = "в среднем $average ${taskWord(average)}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+    Text(
+        text = "дней с заданиями $doneDays из ${period.size}",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Text(
+        text = "рутина выполнена в $routineDays из ${period.size}",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(Modifier.height(8.dp))
+    Text(
+        text = span,
+        modifier = Modifier.fillMaxWidth(),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.End
+    )
+    Spacer(Modifier.height(8.dp))
+    DayBars(
+        counts = counts,
+        selectedDay = selected,
+        maxScale = maxScale,
+        starred = starred,
+        onSelectDay = onSelectDay
+    )
+}
+
+@Composable
+private fun DayBars(
+    counts: List<Pair<LocalDate, Int>>,
+    selectedDay: LocalDate,
+    maxScale: Int,
+    starred: Set<LocalDate>,
+    onSelectDay: (LocalDate) -> Unit
+) {
+    val chartHeight = 180.dp
+    val label = MaterialTheme.colorScheme.onSurfaceVariant
+    val today = LocalDate.now()
+    val bar = MaterialTheme.colorScheme.primary
+
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val fit = chartFit(counts.size, maxWidth)
+        Column(Modifier.fillMaxWidth()) {
+            StarRow(counts.map { it.first }, starred, fit)
+            Spacer(Modifier.height(2.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(chartHeight),
+                horizontalArrangement = Arrangement.spacedBy(fit.gap),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                counts.forEach { (date, count) ->
+                    val fraction = if (count <= 0) 0f else (count / maxScale.toFloat()).coerceIn(0.04f, 1f)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(fit.corner))
+                            .clickable { onSelectDay(date) },
+                        verticalArrangement = Arrangement.Bottom,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        if (count > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(chartHeight * fraction)
+                                    .clip(RoundedCornerShape(topStart = fit.barCorner, topEnd = fit.barCorner))
+                                    .background(bar)
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            DayLabelRow(
+                dates = counts.map { it.first },
+                selectedDay = selectedDay,
+                today = today,
+                fit = fit,
+                idle = label
+            )
+        }
+    }
+}
+
+private fun routineClock(at: Long): String {
+    val time = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+    return "%02d:%02d".format(time.hour, time.minute)
+}
+
+private fun taskWord(count: Int): String {
+    val tail = count % 100
+    val last = count % 10
+    return when {
+        tail in 11..14 -> "заданий"
+        last == 1 -> "задание"
+        last in 2..4 -> "задания"
+        else -> "заданий"
     }
 }
 

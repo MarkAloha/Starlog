@@ -118,6 +118,8 @@ class DiaryViewModel(
     val starRules = starState.asStateFlow()
     private val morningState = MutableStateFlow(DayPlan.read(prefs))
     val morning = morningState.asStateFlow()
+    private val routineAtState = MutableStateFlow(DayPlan.readRoutineAt(prefs))
+    val routineDoneAt = routineAtState.asStateFlow()
     private val sessionState = MutableStateFlow(DayPlan.readSession(prefs))
     val session = sessionState.asStateFlow()
     private val reportState = MutableStateFlow(readReport(prefs))
@@ -135,6 +137,9 @@ class DiaryViewModel(
             FatSecretHistory.importIfNeeded(prefs)
             seedWeights()
             applyBasal()
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            rememberPastRoutineTimes()
         }
         viewModelScope.launch(Dispatchers.IO) {
             calendarDao.notifying().forEach { CalendarReminders.schedule(appContext, it) }
@@ -257,6 +262,7 @@ class DiaryViewModel(
         }
         morningState.value = next
         DayPlan.write(prefs, next)
+        rememberRoutineTime(today, complete && ids.isNotEmpty())
         if (!complete && ids.isNotEmpty()) {
             viewModelScope.launch(Dispatchers.IO) { applyRoutine(stageDay(LocalDateTime.now())) }
         }
@@ -377,6 +383,7 @@ class DiaryViewModel(
             )
             morningState.value = marked
             DayPlan.write(prefs, marked)
+            rememberRoutineTime(day.toEpochDay(), true)
             val tenths = weighInsDao.latest()?.tenths ?: startWeightState.value
             val kg = tenths / 10.0
             val zone = ZoneId.systemDefault()
@@ -556,6 +563,32 @@ class DiaryViewModel(
         }
     }
 
+    private fun rememberRoutineTime(day: Long, done: Boolean) {
+        val current = routineAtState.value
+        val next = if (done) {
+            if (day in current) current else current + (day to System.currentTimeMillis())
+        } else {
+            current - day
+        }
+        if (next == current) return
+        routineAtState.value = next
+        DayPlan.writeRoutineAt(prefs, next)
+    }
+
+    private suspend fun rememberPastRoutineTimes() {
+        val stored = routineAtState.value.toMutableMap()
+        val zone = ZoneId.systemDefault()
+        workoutsDao.all().forEach { workout ->
+            if (!workout.details.startsWith("ritual:") || workout.doneAt <= 0L) return@forEach
+            val day = java.time.Instant.ofEpochMilli(workout.doneAt).atZone(zone).toLocalDate().toEpochDay()
+            val known = stored[day]
+            if (known == null || workout.doneAt < known) stored[day] = workout.doneAt
+        }
+        if (stored == routineAtState.value) return
+        routineAtState.value = stored
+        DayPlan.writeRoutineAt(prefs, stored)
+    }
+
     private fun saveSession(session: DaySession) {
         sessionState.value = session
         DayPlan.writeSession(prefs, session)
@@ -575,6 +608,7 @@ class DiaryViewModel(
         )
         morningState.value = next
         DayPlan.write(prefs, next)
+        rememberRoutineTime(today, complete)
         if (complete) {
             viewModelScope.launch(Dispatchers.IO) { applyRoutine(stageDay(LocalDateTime.now())) }
         }
@@ -595,15 +629,20 @@ class DiaryViewModel(
             item.copy(id = id, text = text, detail = item.detail.trim().take(400))
         }
         val ids = saved.map { it.id }.toSet()
+        val checked = current.checkedIds.filter { it in ids }.toSet()
+        val today = stageDay(LocalDateTime.now()).toEpochDay()
+        val complete = routineComplete(saved, current.checkDay, checked, today)
         val next = current.copy(
             items = saved,
             nextId = nextId,
-            checkedIds = current.checkedIds.filter { it in ids }.toSet(),
+            checkedIds = checked,
             morningMinute = minute.coerceIn(0, 1439),
-            timerMinutes = timerMinutes.coerceIn(1, 180)
+            timerMinutes = timerMinutes.coerceIn(1, 180),
+            routineDoneDay = if (complete) today else Long.MIN_VALUE
         )
         morningState.value = next
         DayPlan.write(prefs, next)
+        rememberRoutineTime(today, complete)
         DayPlan.schedule(appContext)
         DayWidget.refresh(appContext)
     }
