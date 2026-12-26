@@ -9,6 +9,7 @@ import com.example.caloriecounting.data.TaskKept
 import com.example.caloriecounting.data.TaskShift
 import com.example.caloriecounting.data.TaskSleep
 import com.example.caloriecounting.data.completedTasksOn
+import com.example.caloriecounting.data.dayChartValue
 import com.example.caloriecounting.data.dayClosed
 import com.example.caloriecounting.data.daysLabel
 import com.example.caloriecounting.data.formatRemaining
@@ -175,6 +176,14 @@ class DayProgressTest {
             task(today.minusDays(1).toEpochDay(), TaskDay, true)
         )
         assertEquals(2, completedTasksOn(entries, day))
+    }
+
+    @Test
+    fun dayChartCountsRoutineAsOneTask() {
+        assertEquals(0, dayChartValue(0, false))
+        assertEquals(1, dayChartValue(0, true))
+        assertEquals(3, dayChartValue(2, true))
+        assertEquals(2, dayChartValue(2, false))
     }
 
     @Test
