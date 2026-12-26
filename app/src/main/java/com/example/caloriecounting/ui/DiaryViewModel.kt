@@ -563,6 +563,15 @@ class DiaryViewModel(
         }
     }
 
+    fun removeTask(id: Long) {
+        if (id <= 0L) return
+        viewModelScope.launch(Dispatchers.IO) {
+            calendarDao.deleteById(id)
+            CalendarReminders.cancel(appContext, id)
+            DayWidget.refresh(appContext)
+        }
+    }
+
     private fun rememberRoutineTime(day: Long, done: Boolean) {
         val current = routineAtState.value
         val next = if (done) {

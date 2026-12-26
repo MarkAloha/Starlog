@@ -117,6 +117,7 @@ fun DayScreen(
     reportDay: LocalDate? = null,
     onDismissReport: () -> Unit = {},
     onDeleteTask: (Long) -> Unit,
+    onRemoveTask: (Long) -> Unit = {},
     bodyKg: Double = 70.0,
     modifier: Modifier = Modifier
 ) {
@@ -129,6 +130,7 @@ fun DayScreen(
     var addingPlace by remember { mutableStateOf<Pair<LocalDate, Int>?>(null) }
     var picking by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf<CalendarEntry?>(null) }
+    var readingFromAll by remember { mutableStateOf(false) }
     var placedNow by remember { mutableStateOf<CalendarEntry?>(null) }
     var commenting by remember { mutableStateOf<CalendarEntry?>(null) }
     LaunchedEffect(Unit) {
@@ -162,6 +164,7 @@ fun DayScreen(
     val routineDone = routineComplete(morning.items, morning.checkDay, morning.checkedIds, routineDay)
     val routineItems = morning.items.filter { it.text.isNotBlank() }
     fun openTask(task: CalendarEntry) {
+        readingFromAll = false
         reading = task
     }
     when (phase) {
@@ -295,20 +298,29 @@ fun DayScreen(
                 adding = null
                 addingPlace = null
             },
-            onOpen = { openTask(it) }
+            onOpen = {
+                readingFromAll = true
+                reading = it
+            }
         )
     }
     reading?.let { task ->
         TaskEditorSheet(
             task = task,
-            onDismiss = { reading = null },
+            deleteLabel = if (readingFromAll) "Удалить" else "Удалить из списка",
+            onDismiss = {
+                reading = null
+                readingFromAll = false
+            },
             onSave = { title, detail ->
                 onUpdateTask(task, title, detail)
                 reading = null
+                readingFromAll = false
             },
             onDelete = {
-                onDeleteTask(task.id)
+                if (readingFromAll) onRemoveTask(task.id) else onDeleteTask(task.id)
                 reading = null
+                readingFromAll = false
             }
         )
     }
@@ -912,6 +924,7 @@ private fun ShadowButton(
 @Composable
 private fun TaskEditorSheet(
     task: CalendarEntry,
+    deleteLabel: String,
     onDismiss: () -> Unit,
     onSave: (String, String) -> Unit,
     onDelete: () -> Unit
@@ -998,7 +1011,7 @@ private fun TaskEditorSheet(
                     onSave(title, detail)
                 }
                 TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) {
-                    Text("Удалить из списка", color = DeleteRed, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(deleteLabel, color = DeleteRed, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

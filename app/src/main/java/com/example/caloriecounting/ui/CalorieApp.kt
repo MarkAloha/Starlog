@@ -222,6 +222,7 @@ fun CalorieApp(openChart: Boolean = false) {
         dayPhase = daySession.phase,
         colorfulDay = colorfulDay,
         onDeleteTask = viewModel::deleteTask,
+        onRemoveTask = viewModel::removeTask,
         onToggleRitual = viewModel::toggleRitual,
         onSaveMorning = viewModel::saveMorning,
         onAddTask = viewModel::addTask,
@@ -298,6 +299,7 @@ private fun CalorieScaffold(
     dayPhase: String = "start",
     colorfulDay: Boolean = false,
     onDeleteTask: (Long) -> Unit = {},
+    onRemoveTask: (Long) -> Unit = {},
     onToggleRitual: (Long) -> Unit = {},
     onSaveMorning: (List<RitualItem>, Int, Int) -> Unit = { _, _, _ -> },
     onAddTask: (LocalDate, Int, String, String) -> Unit = { _, _, _, _ -> },
@@ -639,6 +641,7 @@ private fun CalorieScaffold(
                 reportDay = dayReport?.let { LocalDate.ofEpochDay(it) },
                 onDismissReport = onDismissReport,
                 onDeleteTask = onDeleteTask,
+                onRemoveTask = onRemoveTask,
                 bodyKg = bodyKg,
                 modifier = Modifier.padding(padding).consumeWindowInsets(padding)
             )
