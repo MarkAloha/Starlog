@@ -1657,7 +1657,6 @@ private fun AllTasksSheet(
     currentBlock: Int? = null
 ) {
     var doneTab by remember { mutableStateOf(false) }
-    var variant by remember { mutableStateOf(1) }
     val unfinished = tasks.filter { task ->
         task.state == TaskLive && !task.done &&
             !(currentDay != null && task.day == currentDay && task.block == currentBlock)
@@ -1675,21 +1674,16 @@ private fun AllTasksSheet(
         ) {
             Text(
                 "Все задания",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .pointerInput(Unit) {
-                        detectTapGestures(onLongPress = { variant = if (variant == 3) 1 else variant + 1 })
-                    },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 color = Ink,
                 fontSize = 32.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
             )
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                TaskTab("Все невыполненные", !doneTab, variant, Modifier.weight(1f)) { doneTab = false }
+                TaskTab("Все невыполненные", !doneTab, Modifier.weight(1f)) { doneTab = false }
                 Spacer(Modifier.size(8.dp))
-                TaskTab("Все выполненные", doneTab, variant, Modifier.weight(1f)) { doneTab = true }
+                TaskTab("Все выполненные", doneTab, Modifier.weight(1f)) { doneTab = true }
             }
             Column(
                 Modifier
@@ -1706,7 +1700,7 @@ private fun AllTasksSheet(
                 var lastDay = Long.MIN_VALUE
                 shown.forEach { task ->
                     val date = LocalDate.ofEpochDay(task.day).monthDayLabel()
-                    val showDate = variant != 2 && task.day != lastDay
+                    val showDate = task.day != lastDay
                     lastDay = task.day
                     val place = if (!doneTab && onPlace != null) ({ onPlace(task) }) else null
                     val badge = if (task.state == TaskDeleted) "удалено" else null
@@ -1714,7 +1708,6 @@ private fun AllTasksSheet(
                         title = task.text,
                         date = date,
                         showDate = showDate,
-                        variant = variant,
                         badge = badge,
                         onOpen = { onOpen(task) },
                         onPlace = place
@@ -1727,25 +1720,17 @@ private fun AllTasksSheet(
 }
 
 @Composable
-private fun TaskTab(text: String, selected: Boolean, variant: Int, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(if (variant == 2) 0.dp else 10.dp)
+private fun TaskTab(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
     Text(
         text = text,
         modifier = modifier
             .clip(shape)
-            .background(if (selected && variant != 2) Ink else Black)
-            .then(
-                if (variant == 2) Modifier
-                else Modifier.border(1.dp, if (selected) Ink else Muted, shape)
-            )
+            .background(if (selected) Ink else Black)
+            .border(1.dp, if (selected) Ink else Muted, shape)
             .clickable(onClick = onClick)
             .padding(vertical = 8.dp, horizontal = 8.dp),
-        color = when {
-            variant == 2 && selected -> Ink
-            variant == 2 -> Muted
-            selected -> Black
-            else -> Ink
-        },
+        color = if (selected) Black else Ink,
         fontSize = 14.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         textAlign = TextAlign.Center,
@@ -1758,7 +1743,6 @@ private fun AllTaskRow(
     title: String,
     date: String,
     showDate: Boolean,
-    variant: Int,
     badge: String?,
     onOpen: () -> Unit,
     onPlace: (() -> Unit)?
@@ -1770,7 +1754,7 @@ private fun AllTaskRow(
                 text = date,
                 color = Muted,
                 fontSize = 12.sp,
-                modifier = Modifier.padding(top = if (variant == 3) 14.dp else 10.dp, bottom = 2.dp)
+                modifier = Modifier.padding(top = 14.dp, bottom = 2.dp)
             )
         }
         Row(
@@ -1782,25 +1766,15 @@ private fun AllTaskRow(
                         onLongPress = { open() }
                     )
                 }
-                .padding(vertical = if (variant == 1) 10.dp else 8.dp),
+                .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (variant == 2) {
-                Text(
-                    text = date,
-                    color = Muted,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(end = 10.dp)
-                )
-            }
-            if (variant == 3) {
-                Box(
-                    Modifier
-                        .padding(end = 10.dp)
-                        .size(width = 2.dp, height = 18.dp)
-                        .background(Ink)
-                )
-            }
+            Box(
+                Modifier
+                    .padding(end = 10.dp)
+                    .size(width = 2.dp, height = 18.dp)
+                    .background(Ink)
+            )
             Column(Modifier.weight(1f)) {
                 Text(
                     text = title,
@@ -1818,14 +1792,11 @@ private fun AllTaskRow(
                     modifier = Modifier
                         .clickable(onClick = onPlace)
                         .padding(start = 8.dp, top = 4.dp, bottom = 4.dp),
-                    color = if (variant == 3) Ink else Muted,
+                    color = Ink,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium
                 )
             }
-        }
-        if (variant == 1) {
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF2A2A2A)))
         }
     }
 }
