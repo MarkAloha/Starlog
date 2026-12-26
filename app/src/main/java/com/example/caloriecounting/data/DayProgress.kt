@@ -16,6 +16,22 @@ fun LocalDate.shortWeekday(): String = shortWeekdays[dayOfWeek.value - 1]
 fun dayTasks(entries: List<CalendarEntry>, day: Long): List<CalendarEntry> =
     entries.filter { it.day == day && it.origin == TaskDay && it.state != TaskDeleted }
 
+fun taskFinished(task: CalendarEntry): Boolean =
+    task.state != TaskDeleted && (task.done || task.state == TaskKept)
+
+fun taskDoneDay(task: CalendarEntry): Long {
+    if (task.doneAt > 0L) {
+        return java.time.Instant.ofEpochMilli(task.doneAt)
+            .atZone(java.time.ZoneId.systemDefault())
+            .toLocalDate()
+            .toEpochDay()
+    }
+    return task.day
+}
+
+fun completedTasksOn(entries: List<CalendarEntry>, day: Long): Int =
+    entries.count { taskFinished(it) && taskDoneDay(it) == day }
+
 fun stageWasGreen(tasks: List<CalendarEntry>): Boolean =
     tasks.isNotEmpty() && tasks.all { it.done }
 

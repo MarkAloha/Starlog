@@ -66,6 +66,7 @@ object DayPlan {
     private const val TimerKey = "morning_timer"
     private const val RoutineDoneKey = "ritual_done_day"
     private const val RoutineAppliedKey = "ritual_applied_day"
+    private const val RoutineAtKey = "ritual_done_at"
     private const val PhaseKey = "day_phase"
     private const val PhaseAtKey = "day_phase_at"
     private const val LookKey = "day_look_color"
@@ -129,6 +130,24 @@ object DayPlan {
 
     fun writeColorful(prefs: SharedPreferences, colorful: Boolean) {
         prefs.edit().putBoolean(LookKey, colorful).commit()
+    }
+
+    fun readRoutineAt(prefs: SharedPreferences): Map<Long, Long> {
+        val raw = prefs.getString(RoutineAtKey, null) ?: return emptyMap()
+        return runCatching {
+            val json = JSONObject(raw)
+            json.keys().asSequence().mapNotNull { key ->
+                val day = key.toLongOrNull() ?: return@mapNotNull null
+                val at = json.optLong(key, 0L)
+                if (at > 0L) day to at else null
+            }.toMap()
+        }.getOrDefault(emptyMap())
+    }
+
+    fun writeRoutineAt(prefs: SharedPreferences, times: Map<Long, Long>) {
+        val json = JSONObject()
+        times.filter { it.value > 0L }.forEach { (day, at) -> json.put(day.toString(), at) }
+        prefs.edit().putString(RoutineAtKey, json.toString()).commit()
     }
 
     fun advance(session: DaySession, now: LocalDateTime): DaySession {

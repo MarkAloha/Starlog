@@ -8,6 +8,7 @@ import com.example.caloriecounting.data.TaskDeleted
 import com.example.caloriecounting.data.TaskKept
 import com.example.caloriecounting.data.TaskShift
 import com.example.caloriecounting.data.TaskSleep
+import com.example.caloriecounting.data.completedTasksOn
 import com.example.caloriecounting.data.dayClosed
 import com.example.caloriecounting.data.daysLabel
 import com.example.caloriecounting.data.formatRemaining
@@ -161,6 +162,19 @@ class DayProgressTest {
             task(today.toEpochDay(), TaskSleep, false).copy(origin = TaskDay)
         )
         assertFalse(dayClosed(entries, today.toEpochDay()))
+    }
+
+    @Test
+    fun completedTasksCountDoneAndKeptOnThatDay() {
+        val day = today.toEpochDay()
+        val entries = listOf(
+            task(day, TaskDay, true),
+            task(day, TaskSleep, true).copy(state = TaskKept),
+            task(day, TaskDay, false),
+            task(day, TaskDay, true).copy(state = TaskDeleted),
+            task(today.minusDays(1).toEpochDay(), TaskDay, true)
+        )
+        assertEquals(2, completedTasksOn(entries, day))
     }
 
     @Test
