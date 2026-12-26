@@ -61,7 +61,11 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.example.caloriecounting.R
 import com.example.caloriecounting.data.CalendarEntry
+import com.example.caloriecounting.data.completedTasksList
 import com.example.caloriecounting.data.completedTasksOn
+import com.example.caloriecounting.data.dayChartValue
+import com.example.caloriecounting.data.dayTasks
+import com.example.caloriecounting.data.taskFinished
 import androidx.compose.ui.unit.sp
 import kotlin.math.ceil
 import java.time.LocalDate
@@ -210,7 +214,7 @@ fun ChartScreen(
                 routineDoneAt = routineDoneAt,
                 selectedDay = selectedDay,
                 starred = starred,
-                onSelectDay = onSelectDay
+                onSelectDay = openDay
             )
             Spacer(Modifier.height(16.dp))
             return@Column
@@ -261,7 +265,14 @@ fun ChartScreen(
         Spacer(Modifier.height(16.dp))
     }
     val opened = detailDay
-    if (opened != null && topic != ChartTopic.Day) {
+    if (opened != null && topic == ChartTopic.Day) {
+        DayTasksDialog(
+            date = opened,
+            calendar = calendar,
+            routineAt = routineDoneAt[opened.toEpochDay()],
+            onDismiss = { detailDay = null }
+        )
+    } else if (opened != null) {
         DayDetailDialog(
             date = opened,
             topic = topic,
@@ -325,18 +336,37 @@ private fun DayChart(
     onSelectDay: (LocalDate) -> Unit
 ) {
     val today = LocalDate.now()
-    val counts = dates.map { date -> date to completedTasksOn(calendar, date.toEpochDay()) }
-    val period = counts.filter { it.first != today }
-    val doneDays = period.count { it.second > 0 }
-    val average = if (doneDays == 0) null else period.filter { it.second > 0 }.map { it.second }.average().roundToInt()
-    val routineDays = period.count { it.first.toEpochDay() in routineDoneAt }
+    val bars = dates.map { date ->
+        val tasks = completedTasksOn(calendar, date.toEpochDay())
+        DayBar(date, tasks, date.toEpochDay() in routineDoneAt)
+    }
+    val period = bars.filter { it.date != today }
+    val doneDays = period.count { it.tasks > 0 }
+    val average = if (doneDays == 0) null else period.filter { it.tasks > 0 }.map { it.tasks }.average().roundToInt()
+    val routineDays = period.count { it.routine }
     val selected = dates.firstOrNull { it == selectedDay } ?: dates.lastOrNull() ?: today
     val selectedCount = completedTasksOn(calendar, selected.toEpochDay())
     val routineAt = routineDoneAt[selected.toEpochDay()]
-    val maxScale = (counts.maxOfOrNull { it.second } ?: 0).coerceAtLeast(1)
-    val span = chartSpan(counts.map { DayTotal(it.first, it.second) })
+    val maxScale = (bars.maxOfOrNull { it.total } ?: 0).coerceAtLeast(1)
+    val span = chartSpan(bars.map { DayTotal(it.date, it.total) })
 
     Spacer(Modifier.height(8.dp))
+    DayBars(
+        bars = bars,
+        selectedDay = selected,
+        maxScale = maxScale,
+        starred = starred,
+        onSelectDay = onSelectDay
+    )
+    Spacer(Modifier.height(8.dp))
+    Text(
+        text = span,
+        modifier = Modifier.fillMaxWidth(),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.End
+    )
+    Spacer(Modifier.height(12.dp))
     Text(
         text = selected.monthDayLabel(),
         style = MaterialTheme.typography.titleMedium,
@@ -370,27 +400,19 @@ private fun DayChart(
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
-    Spacer(Modifier.height(8.dp))
-    Text(
-        text = span,
-        modifier = Modifier.fillMaxWidth(),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.End
-    )
-    Spacer(Modifier.height(8.dp))
-    DayBars(
-        counts = counts,
-        selectedDay = selected,
-        maxScale = maxScale,
-        starred = starred,
-        onSelectDay = onSelectDay
-    )
+}
+
+private data class DayBar(
+    val date: LocalDate,
+    val tasks: Int,
+    val routine: Boolean
+) {
+    val total: Int = dayChartValue(tasks, routine)
 }
 
 @Composable
 private fun DayBars(
-    counts: List<Pair<LocalDate, Int>>,
+    bars: List<DayBar>,
     selectedDay: LocalDate,
     maxScale: Int,
     starred: Set<LocalDate>,
@@ -399,14 +421,14 @@ private fun DayBars(
     val chartHeight = 180.dp
     val label = MaterialTheme.colorScheme.onSurfaceVariant
     val today = LocalDate.now()
-    val bar = MaterialTheme.colorScheme.primary
+    val taskColor = MaterialTheme.colorScheme.primary
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val fit = chartFit(counts.size, maxWidth)
+        val fit = chartFit(bars.size, maxWidth)
         Column(Modifier.fillMaxWidth()) {
-            StarRow(counts.map { it.first }, starred, fit)
+            StarRow(bars.map { it.date }, starred, fit)
             Spacer(Modifier.height(2.dp))
-            val dates = counts.map { it.first }
+            val dates = bars.map { it.date }
             ChartTapCanvas(
                 dates = dates,
                 fit = fit,
@@ -417,24 +439,36 @@ private fun DayBars(
             ) {
                 val gapPx = fit.gap.toPx()
                 val radius = fit.barCorner.toPx()
-                counts.forEachIndexed { index, (_, count) ->
-                    if (count <= 0) return@forEachIndexed
-                    val fraction = (count / maxScale.toFloat()).coerceIn(0.04f, 1f)
-                    val slot = chartSlot(index, counts.size, size.width, gapPx)
+                bars.forEachIndexed { index, day ->
+                    if (day.total <= 0) return@forEachIndexed
+                    val fraction = (day.total / maxScale.toFloat()).coerceIn(0.04f, 1f)
+                    val slot = chartSlot(index, bars.size, size.width, gapPx)
                     val barHeight = size.height * fraction
-                    drawTopRoundBar(
-                        color = bar,
-                        left = slot.first,
-                        top = size.height - barHeight,
-                        width = slot.second,
-                        height = barHeight,
-                        radius = radius
-                    )
+                    val top = size.height - barHeight
+                    clipPath(topRoundBarPath(slot.first, top, slot.second, barHeight, radius)) {
+                        var y = size.height
+                        if (day.routine) {
+                            val greenHeight = barHeight / day.total
+                            y -= greenHeight
+                            drawRect(
+                                color = SportBurn,
+                                topLeft = Offset(slot.first, y),
+                                size = Size(slot.second, greenHeight)
+                            )
+                        }
+                        if (day.tasks > 0) {
+                            drawRect(
+                                color = taskColor,
+                                topLeft = Offset(slot.first, top),
+                                size = Size(slot.second, y - top)
+                            )
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
             DayLabelRow(
-                dates = counts.map { it.first },
+                dates = bars.map { it.date },
                 selectedDay = selectedDay,
                 today = today,
                 fit = fit,
@@ -647,6 +681,74 @@ private fun SportBars(
             )
         }
     }
+}
+
+@Composable
+private fun DayTasksDialog(
+    date: LocalDate,
+    calendar: List<CalendarEntry>,
+    routineAt: Long?,
+    onDismiss: () -> Unit
+) {
+    val day = date.toEpochDay()
+    val done = completedTasksList(calendar, day)
+    val open = dayTasks(calendar, day).filter { !taskFinished(it) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Закрыть")
+            }
+        },
+        title = {
+            Column {
+                Text(date.weekdayLabel())
+                Text(
+                    text = date.monthDayLabel(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        text = {
+            Column(
+                Modifier
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    text = if (routineAt == null) "рутина не выполнена" else "рутина выполнена в ${routineClock(routineAt)}",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (routineAt == null) MaterialTheme.colorScheme.onSurfaceVariant else SportBurn
+                )
+                Spacer(Modifier.height(8.dp))
+                if (done.isEmpty() && open.isEmpty()) {
+                    Text(
+                        text = "В этот день заданий нет",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    done.forEach { task ->
+                        Text(
+                            text = task.text,
+                            modifier = Modifier.padding(vertical = 6.dp),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                    open.forEach { task ->
+                        Text(
+                            text = task.text,
+                            modifier = Modifier.padding(vertical = 6.dp),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    )
 }
 
 @Composable

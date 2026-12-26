@@ -32,6 +32,12 @@ fun taskDoneDay(task: CalendarEntry): Long {
 fun completedTasksOn(entries: List<CalendarEntry>, day: Long): Int =
     entries.count { taskFinished(it) && taskDoneDay(it) == day }
 
+fun completedTasksList(entries: List<CalendarEntry>, day: Long): List<CalendarEntry> =
+    entries.filter { taskFinished(it) && taskDoneDay(it) == day }
+
+fun dayChartValue(taskCount: Int, routineDone: Boolean): Int =
+    taskCount + if (routineDone) 1 else 0
+
 fun stageWasGreen(tasks: List<CalendarEntry>): Boolean =
     tasks.isNotEmpty() && tasks.all { it.done }
 
