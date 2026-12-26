@@ -348,6 +348,7 @@ private fun FoodRow(entry: FoodEntry, deleting: Boolean, onOpen: () -> Unit, onD
                 text = entry.name,
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
