@@ -1697,43 +1697,21 @@ private fun AllTasksSheet(
                         color = Muted
                     )
                 }
+                var lastDay = Long.MIN_VALUE
                 shown.forEach { task ->
-                    Text(
-                        LocalDate.ofEpochDay(task.day).monthDayLabel(),
-                        color = Muted,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(top = 8.dp)
+                    val date = LocalDate.ofEpochDay(task.day).monthDayLabel()
+                    val showDate = task.day != lastDay
+                    lastDay = task.day
+                    val place = if (!doneTab && onPlace != null) ({ onPlace(task) }) else null
+                    val badge = if (task.state == TaskDeleted) "удалено" else null
+                    AllTaskRow(
+                        title = task.text,
+                        date = date,
+                        showDate = showDate,
+                        badge = badge,
+                        onOpen = { onOpen(task) },
+                        onPlace = place
                     )
-                    if (!doneTab && onPlace != null) {
-                        PlaceRow(task.text, { onPlace(task) }, { onOpen(task) })
-                    } else if (task.state == TaskDeleted) {
-                        SameRow(
-                            task.text,
-                            false,
-                            {},
-                            { onOpen(task) },
-                            badge = "удалено",
-                            note = task.comment,
-                            checkEnabled = false
-                        )
-                    } else if (onToggle != null && task.state == TaskLive) {
-                        SameRow(
-                            task.text,
-                            task.done,
-                            { onToggle(task.id, !task.done) },
-                            { onOpen(task) },
-                            note = task.comment
-                        )
-                    } else {
-                        SameRow(
-                            task.text,
-                            true,
-                            {},
-                            { onOpen(task) },
-                            note = task.comment,
-                            checkEnabled = false
-                        )
-                    }
                 }
                 Spacer(Modifier.height(20.dp))
             }
@@ -1743,45 +1721,82 @@ private fun AllTasksSheet(
 
 @Composable
 private fun TaskTab(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
     Text(
         text = text,
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) Magenta else Black)
-            .border(1.5.dp, Magenta, RoundedCornerShape(14.dp))
+            .clip(shape)
+            .background(if (selected) Ink else Black)
+            .border(1.dp, if (selected) Ink else Muted, shape)
             .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 8.dp),
-        color = if (selected) Color.White else Ink,
+            .padding(vertical = 8.dp, horizontal = 8.dp),
+        color = if (selected) Black else Ink,
         fontSize = 14.sp,
-        fontWeight = FontWeight.Bold,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         textAlign = TextAlign.Center,
         lineHeight = 18.sp
     )
 }
 
 @Composable
-private fun PlaceRow(title: String, onPlace: () -> Unit, onOpen: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = 10.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .border(1.5.dp, Magenta, RoundedCornerShape(18.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = title,
-            modifier = Modifier
-                .weight(1f)
-                .clickable(onClick = onOpen)
-                .padding(end = 8.dp),
-            color = Ink,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Medium
-        )
-        TextButton(onClick = onPlace) {
-            Text("Добавить", color = Magenta, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+private fun AllTaskRow(
+    title: String,
+    date: String,
+    showDate: Boolean,
+    badge: String?,
+    onOpen: () -> Unit,
+    onPlace: (() -> Unit)?
+) {
+    val open by rememberUpdatedState(onOpen)
+    Column(Modifier.fillMaxWidth()) {
+        if (showDate) {
+            Text(
+                text = date,
+                color = Muted,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 14.dp, bottom = 2.dp)
+            )
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = { open() },
+                        onLongPress = { open() }
+                    )
+                }
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier
+                    .padding(end = 10.dp)
+                    .size(width = 2.dp, height = 18.dp)
+                    .background(Ink)
+            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = Ink,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                if (badge != null) {
+                    Text(text = badge, color = Muted, fontSize = 12.sp)
+                }
+            }
+            if (onPlace != null) {
+                Text(
+                    text = "Добавить",
+                    modifier = Modifier
+                        .clickable(onClick = onPlace)
+                        .padding(start = 8.dp, top = 4.dp, bottom = 4.dp),
+                    color = Ink,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
         }
     }
 }
