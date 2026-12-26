@@ -958,7 +958,7 @@ private fun RowScope.BarSlice(
             .offset(y = drop)
             .clip(shape)
             .background(BarFace)
-            .padding(vertical = 8.dp, horizontal = 2.dp),
+            .padding(start = 2.dp, top = 4.dp, end = 2.dp, bottom = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
