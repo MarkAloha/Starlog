@@ -805,14 +805,8 @@ private val BarFace = Color(0xFF2A2A2A)
 private val BarInk = Color(0xFFF4F4F4)
 private val BarWhite = Color(0xFFFFFFFF)
 private val BarDone = Color(0xFF61FF05)
-private val BarWall = 8.dp
-private val BarPress = 6.dp
-private val BarWallShape = RoundedCornerShape(
-    topStart = 18.dp,
-    topEnd = 18.dp,
-    bottomStart = BarWall,
-    bottomEnd = BarWall
-)
+private const val BarStripePx = 2
+private const val BarPressPx = 1
 
 @Composable
 private fun AppBottomBar(selected: AppTab, onSelect: (AppTab) -> Unit) {
@@ -828,6 +822,13 @@ private fun AppBottomBar(selected: AppTab, onSelect: (AppTab) -> Unit) {
     val select by rememberUpdatedState(onSelect)
     val tabs = shown.mapNotNull { name -> AppTab.entries.find { it.name == name } }
     val topPad = (8.dp - with(density) { 5.toDp() }).coerceAtLeast(0.dp)
+    val barWall = with(density) { BarStripePx.toDp() }
+    val barWallShape = RoundedCornerShape(
+        topStart = 18.dp,
+        topEnd = 18.dp,
+        bottomStart = barWall,
+        bottomEnd = barWall
+    )
     Box(
         Modifier
             .fillMaxWidth()
@@ -839,13 +840,13 @@ private fun AppBottomBar(selected: AppTab, onSelect: (AppTab) -> Unit) {
                 .navigationBarsPadding()
                 .padding(top = topPad, bottom = 4.dp)
         ) {
-            BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = BarWall)) {
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = barWall)) {
                 val slotPx = constraints.maxWidth / tabs.size.coerceAtLeast(1).toFloat()
                 Row(
                     Modifier
                         .matchParentSize()
-                        .offset(y = BarWall)
-                        .clip(BarWallShape)
+                        .offset(y = barWall)
+                        .clip(barWallShape)
                 ) {
                     tabs.forEach { tab ->
                         val lit = tab == selected || tab == pressing || tab == dragging
@@ -945,7 +946,9 @@ private fun RowScope.BarSlice(
     shiftX: Float,
     raised: Boolean
 ) {
-    val drop by animateDpAsState(if (held) BarPress else 0.dp, tween(160), label = "tab-press")
+    val density = LocalDensity.current
+    val press = with(density) { BarPressPx.toDp() }
+    val drop by animateDpAsState(if (held) press else 0.dp, tween(160), label = "tab-press")
     val shape = RoundedCornerShape(
         topStart = if (first) 18.dp else 0.dp,
         topEnd = if (last) 18.dp else 0.dp
