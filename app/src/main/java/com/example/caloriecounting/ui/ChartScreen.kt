@@ -562,7 +562,7 @@ private fun SportChart(
         )
     }
     Text(
-        text = "дней без спорта ${period.size - active.size}",
+        text = "дней без спорта ${period.size - active.size} из ${period.size}",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
