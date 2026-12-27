@@ -20,9 +20,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -48,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -1142,6 +1145,7 @@ private fun NewTaskSheet(
     var detail by remember { mutableStateOf("") }
     var activity by remember { mutableStateOf("") }
     val colors = darkFields()
+    val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     FullScreenAddSheet(onDismiss = onDismiss, color = Black) {
         Column(
             Modifier
@@ -1190,15 +1194,16 @@ private fun NewTaskSheet(
             Column(
                 Modifier
                     .fillMaxWidth()
+                    .background(Black)
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 12.dp)
+                    .padding(bottom = if (keyboardOpen) 28.dp else 12.dp)
             ) {
                 PressButton("Добавить", sound = false, color = ButtonFace, lip = 4.dp, lipColor = Silver) {
                     val clean = title.trim()
                     if (clean.isEmpty()) return@PressButton
                     onAdd(clean, detail.trim(), activity)
                 }
-                if (onBacklog != null) {
+                if (onBacklog != null && !keyboardOpen) {
                     Spacer(Modifier.height(12.dp))
                     ShadowButton("Все задания", onClick = onBacklog)
                 }
@@ -1211,9 +1216,9 @@ private fun NewTaskSheet(
 private fun PressButton(
     text: String,
     sound: Boolean = true,
-    color: Color = Magenta,
+    color: Color = Color.White,
     lip: Dp = 8.dp,
-    lipColor: Color = MagentaLip,
+    lipColor: Color = Silver,
     onClick: () -> Unit
 ) {
     val view = LocalView.current
@@ -1258,7 +1263,7 @@ private fun PressButton(
         ) {
             Text(
                 text,
-                color = if (color == Magenta) Color.White else Ink,
+                color = if (color == Color.White) Black else Ink,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -1902,10 +1907,10 @@ private fun ActivityPicker(
 private fun darkFields() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = Ink,
     unfocusedTextColor = Ink,
-    cursorColor = Magenta,
-    focusedBorderColor = Magenta,
+    cursorColor = Color.White,
+    focusedBorderColor = Color.White,
     unfocusedBorderColor = Color(0xFF3A3A3A),
-    focusedLabelColor = Magenta,
+    focusedLabelColor = Color.White,
     unfocusedLabelColor = Muted,
     focusedContainerColor = Black,
     unfocusedContainerColor = Black
