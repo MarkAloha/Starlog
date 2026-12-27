@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -1158,6 +1159,7 @@ private fun NewTaskSheet(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .clipToBounds()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
             ) {
