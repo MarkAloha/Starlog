@@ -20,9 +20,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -45,15 +47,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.caloriecounting.data.CalendarEntry
 import com.example.caloriecounting.data.EveningHour
 import com.example.caloriecounting.data.MorningPlan
@@ -981,20 +987,23 @@ private fun TaskEditorSheet(
     var describe by remember(task.id) { mutableStateOf(task.detail.isNotBlank()) }
     var activity by remember(task.id) { mutableStateOf(task.activity) }
     val colors = darkFields()
+    val density = LocalDensity.current
+    var footerHeight by remember { mutableStateOf(0.dp) }
     FullScreenAddSheet(onDismiss = onDismiss, color = Black, instant = true) {
-        Column(
+        Box(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .background(Black)
                 .imePadding()
+                .clip(RectangleShape)
         ) {
             Column(
                 Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+                    .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
+                    .padding(bottom = footerHeight + 8.dp)
             ) {
                 Text(
                     "Задание",
@@ -1048,7 +1057,11 @@ private fun TaskEditorSheet(
             }
             Column(
                 Modifier
+                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    .zIndex(1f)
+                    .background(Black)
+                    .onSizeChanged { footerHeight = with(density) { it.height.toDp() } }
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 12.dp)
             ) {
@@ -1142,20 +1155,24 @@ private fun NewTaskSheet(
     var detail by remember { mutableStateOf("") }
     var activity by remember { mutableStateOf("") }
     val colors = darkFields()
+    val density = LocalDensity.current
+    val keyboardOpen = WindowInsets.ime.getBottom(density) > 0
+    var footerHeight by remember { mutableStateOf(0.dp) }
     FullScreenAddSheet(onDismiss = onDismiss, color = Black) {
-        Column(
+        Box(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .background(Black)
                 .imePadding()
+                .clip(RectangleShape)
         ) {
             Column(
                 Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+                    .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
+                    .padding(bottom = footerHeight + 8.dp)
             ) {
                 Text(
                     "Новое задание",
@@ -1189,16 +1206,20 @@ private fun NewTaskSheet(
             }
             Column(
                 Modifier
+                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    .zIndex(1f)
+                    .background(Black)
+                    .onSizeChanged { footerHeight = with(density) { it.height.toDp() } }
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 12.dp)
+                    .padding(bottom = if (keyboardOpen) 28.dp else 12.dp)
             ) {
                 PressButton("Добавить", sound = false, color = ButtonFace, lip = 4.dp, lipColor = Silver) {
                     val clean = title.trim()
                     if (clean.isEmpty()) return@PressButton
                     onAdd(clean, detail.trim(), activity)
                 }
-                if (onBacklog != null) {
+                if (onBacklog != null && !keyboardOpen) {
                     Spacer(Modifier.height(12.dp))
                     ShadowButton("Все задания", onClick = onBacklog)
                 }
@@ -1211,9 +1232,9 @@ private fun NewTaskSheet(
 private fun PressButton(
     text: String,
     sound: Boolean = true,
-    color: Color = Magenta,
+    color: Color = Color.White,
     lip: Dp = 8.dp,
-    lipColor: Color = MagentaLip,
+    lipColor: Color = Silver,
     onClick: () -> Unit
 ) {
     val view = LocalView.current
@@ -1258,7 +1279,7 @@ private fun PressButton(
         ) {
             Text(
                 text,
-                color = if (color == Magenta) Color.White else Ink,
+                color = if (color == Color.White) Black else Ink,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -1902,10 +1923,10 @@ private fun ActivityPicker(
 private fun darkFields() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = Ink,
     unfocusedTextColor = Ink,
-    cursorColor = Magenta,
-    focusedBorderColor = Magenta,
+    cursorColor = Color.White,
+    focusedBorderColor = Color.White,
     unfocusedBorderColor = Color(0xFF3A3A3A),
-    focusedLabelColor = Magenta,
+    focusedLabelColor = Color.White,
     unfocusedLabelColor = Muted,
     focusedContainerColor = Black,
     unfocusedContainerColor = Black
