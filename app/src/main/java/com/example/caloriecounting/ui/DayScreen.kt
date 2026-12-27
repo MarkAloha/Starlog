@@ -1004,7 +1004,7 @@ private fun TaskEditorSheet(
                     .clip(RectangleShape)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 8.dp)
+                    .padding(bottom = 16.dp)
             ) {
                 Text(
                     "Задание",
@@ -1061,7 +1061,7 @@ private fun TaskEditorSheet(
                     .fillMaxWidth()
                     .background(Black)
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 12.dp)
+                    .padding(top = 20.dp, bottom = 12.dp)
             ) {
                 if (!describe) {
                     PressButton("Добавить описание", sound = false, color = ButtonFace, lip = 4.dp) { describe = true }
@@ -1170,7 +1170,7 @@ private fun NewTaskSheet(
                     .clip(RectangleShape)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 8.dp)
+                    .padding(bottom = 16.dp)
             ) {
                 Text(
                     "Новое задание",
@@ -1207,7 +1207,7 @@ private fun NewTaskSheet(
                     .fillMaxWidth()
                     .background(Black)
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = if (keyboardOpen) 28.dp else 12.dp)
+                    .padding(top = 20.dp, bottom = if (keyboardOpen) 28.dp else 12.dp)
             ) {
                 PressButton("Добавить", sound = false, color = ButtonFace, lip = 4.dp, lipColor = Silver) {
                     val clean = title.trim()
