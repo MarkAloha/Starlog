@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -69,6 +72,7 @@ import com.example.caloriecounting.data.TaskSleep
 import com.example.caloriecounting.data.formatRemaining
 import com.example.caloriecounting.data.routineChecks
 import com.example.caloriecounting.data.routineComplete
+import com.example.caloriecounting.data.WorkoutType
 import com.example.caloriecounting.data.stageDay
 import java.time.Duration
 import java.time.LocalDate
@@ -110,16 +114,17 @@ fun DayScreen(
     onToggleRoutine: () -> Unit,
     onToggleRitual: (Long) -> Unit = {},
     onSaveMorning: (List<RitualItem>, Int, Int) -> Unit,
-    onAddTask: (LocalDate, Int, String, String) -> Unit,
+    onAddTask: (LocalDate, Int, String, String, String) -> Unit,
     onPlaceTask: (Long, LocalDate, Int) -> Unit,
     onToggleTask: (Long, Boolean) -> Unit,
-    onUpdateTask: (CalendarEntry, String, String) -> Unit,
+    onUpdateTask: (CalendarEntry, String, String, String) -> Unit,
     onCommentTask: (Long, String) -> Unit,
     reportDay: LocalDate? = null,
     onDismissReport: () -> Unit = {},
     onDeleteTask: (Long) -> Unit,
     onRemoveTask: (Long) -> Unit = {},
     bodyKg: Double = 70.0,
+    workoutTypes: List<WorkoutType> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -127,7 +132,9 @@ fun DayScreen(
     var routineOpen by remember { mutableStateOf(false) }
     var planOpen by remember { mutableStateOf(false) }
     var tomorrowBlock by remember { mutableStateOf<Int?>(null) }
-    var adding by remember { mutableStateOf<((String, String) -> Unit)?>(null) }
+    var adding by remember { mutableStateOf<((String, String, String) -> Unit)?>(null) }
+    var markStyle by remember { mutableIntStateOf(1) }
+    val activities = remember(workoutTypes) { taskActivities(workoutTypes) }
     var addingPlace by remember { mutableStateOf<Pair<LocalDate, Int>?>(null) }
     var picking by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf<CalendarEntry?>(null) }
@@ -180,7 +187,7 @@ fun DayScreen(
             onToggle = onToggleTask,
             onOpen = { openTask(it) },
             onAdd = {
-                adding = { title, detail -> onAddTask(today, TaskSleep, title, detail) }
+                adding = { title, detail, activity -> onAddTask(today, TaskSleep, title, detail, activity) }
                 addingPlace = today to TaskSleep
             },
             plan = { planOpen = true },
@@ -190,6 +197,9 @@ fun DayScreen(
             onRoutineCheck = onToggleRoutine,
             onRoutineItem = onToggleRitual,
             onRoutine = { routineOpen = true },
+            workoutTypes = workoutTypes,
+            markStyle = markStyle,
+            onCycleMark = { markStyle = if (markStyle == 3) 1 else markStyle + 1 },
             modifier = Modifier.fillMaxSize()
         )
         PhaseDay -> StagePage(
@@ -208,17 +218,20 @@ fun DayScreen(
             onToggle = onToggleTask,
             onOpen = { openTask(it) },
             onAdd = {
-                adding = { title, detail -> onAddTask(today, TaskDay, title, detail) }
+                adding = { title, detail, activity -> onAddTask(today, TaskDay, title, detail, activity) }
                 addingPlace = today to TaskDay
             },
             plan = { planOpen = true },
+            workoutTypes = workoutTypes,
+            markStyle = markStyle,
+            onCycleMark = { markStyle = if (markStyle == 3) 1 else markStyle + 1 },
             modifier = Modifier.fillMaxSize()
         )
         PhaseHold -> HoldPage(
             timer = stageRemaining(now, 7),
             onRestart = onRestartDay,
             onAdd = {
-                adding = { title, detail -> onAddTask(tomorrow, TaskDay, title, detail) }
+                adding = { title, detail, activity -> onAddTask(tomorrow, TaskDay, title, detail, activity) }
                 addingPlace = tomorrow to TaskDay
             },
             onPlan = { planOpen = true }
@@ -253,11 +266,13 @@ fun DayScreen(
             tasks = planned,
             onDismiss = { tomorrowBlock = null },
             onAdd = {
-                adding = { title, detail -> onAddTask(tomorrow, block, title, detail) }
+                adding = { title, detail, activity -> onAddTask(tomorrow, block, title, detail, activity) }
                 addingPlace = tomorrow to block
             },
             onToggle = onToggleTask,
-            onOpen = { openTask(it) }
+            onOpen = { openTask(it) },
+            workoutTypes = workoutTypes,
+            markStyle = markStyle
         )
     }
     adding?.let { save ->
@@ -267,13 +282,14 @@ fun DayScreen(
                 addingPlace = null
                 picking = false
             },
-            onAdd = { title, detail ->
-                save(title, detail)
+            onAdd = { title, detail, activity ->
+                save(title, detail, activity)
                 adding = null
                 addingPlace = null
                 picking = false
             },
-            onBacklog = addingPlace?.let { { picking = true } }
+            onBacklog = addingPlace?.let { { picking = true } },
+            activities = activities
         )
     }
     val place = addingPlace
@@ -302,7 +318,9 @@ fun DayScreen(
             onOpen = {
                 readingFromAll = true
                 reading = it
-            }
+            },
+            workoutTypes = workoutTypes,
+            markStyle = markStyle
         )
     }
     reading?.let { task ->
@@ -313,8 +331,8 @@ fun DayScreen(
                 reading = null
                 readingFromAll = false
             },
-            onSave = { title, detail ->
-                onUpdateTask(task, title, detail)
+            onSave = { title, detail, activity ->
+                onUpdateTask(task, title, detail, activity)
                 reading = null
                 readingFromAll = false
             },
@@ -322,7 +340,8 @@ fun DayScreen(
                 if (readingFromAll) onRemoveTask(task.id) else onDeleteTask(task.id)
                 reading = null
                 readingFromAll = false
-            }
+            },
+            activities = activities
         )
     }
     val shownReport = reportDay
@@ -334,6 +353,8 @@ fun DayScreen(
         DayReport(
             day = shownReport,
             tasks = reportTasks,
+            workoutTypes = workoutTypes,
+            markStyle = markStyle,
             onTask = { commenting = it },
             onClose = {
                 commenting = null
@@ -458,7 +479,10 @@ private fun StagePage(
     onRoutineCheck: () -> Unit = {},
     onRoutineItem: (Long) -> Unit = {},
     onRoutine: () -> Unit = {},
-    plan: (() -> Unit)? = null
+    plan: (() -> Unit)? = null,
+    workoutTypes: List<WorkoutType> = emptyList(),
+    markStyle: Int = 1,
+    onCycleMark: () -> Unit = {}
 ) {
     Column(modifier.fillMaxSize().background(Black)) {
         LazyColumn(
@@ -514,7 +538,14 @@ private fun StagePage(
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                         val routineReady = routineItems.isEmpty() || routineDone
                         val closed = routineReady && tasks.isNotEmpty() && tasks.all { it.done }
-                        Text(date, color = if (closed) DoneGreen else Ink, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            date,
+                            modifier = Modifier.pointerInput(Unit) {
+                                detectTapGestures(onLongPress = { onCycleMark() })
+                            },
+                            color = if (closed) DoneGreen else Ink,
+                            style = MaterialTheme.typography.titleMedium
+                        )
                     }
                 }
             }
@@ -532,7 +563,14 @@ private fun StagePage(
             }
             items(settled(tasks), key = { it.id }) { task ->
                 Box(Modifier.animateItem()) {
-                    SameRow(task.text, task.done, { onToggle(task.id, !task.done) }, { onOpen(task) })
+                    SameRow(
+                        task.text,
+                        task.done,
+                        { onToggle(task.id, !task.done) },
+                        { onOpen(task) },
+                        activity = taskActivity(task.activity, workoutTypes),
+                        markStyle = markStyle
+                    )
                 }
             }
         }
@@ -603,7 +641,9 @@ private fun SameRow(
     note: String? = null,
     checkEnabled: Boolean = true,
     showArrow: Boolean = false,
-    grayDone: Boolean = true
+    grayDone: Boolean = true,
+    activity: TaskActivity? = null,
+    markStyle: Int = 1
 ) {
     val context = LocalContext.current
     if (!showArrow) {
@@ -649,40 +689,48 @@ private fun SameRow(
                     .clip(WallShape)
                     .background(if (done) DoneGreen else Silver)
             )
-            Column(
+            Box(
                 Modifier
                     .fillMaxWidth()
                     .offset(y = drop)
                     .clip(FaceShape)
                     .background(ButtonFace)
-                    .padding(vertical = 8.dp, horizontal = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    text = title,
-                    color = Ink,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (badge != null) {
-                    Text(
-                        badge,
-                        color = badgeColor,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
+                if (activity != null && markStyle == 3) {
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = 10.dp)
+                            .size(width = 4.dp, height = 22.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(activity.color)
                     )
                 }
-                if (!note.isNullOrBlank()) {
-                    Text(
-                        note,
-                        color = Muted,
-                        fontSize = 14.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
-                    )
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp, horizontal = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    TaskTitle(title, Ink, activity, markStyle)
+                    if (badge != null) {
+                        Text(
+                            badge,
+                            color = badgeColor,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    if (!note.isNullOrBlank()) {
+                        Text(
+                            note,
+                            color = Muted,
+                            fontSize = 14.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                        )
+                    }
                 }
             }
         }
@@ -714,20 +762,23 @@ private fun SameRow(
                 .padding(vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
+        if (activity != null && markStyle == 3) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 10.dp)
+                    .size(width = 4.dp, height = 22.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(activity.color)
+            )
+        }
         Column(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = if (showArrow) 48.dp else 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                text = title,
-                color = if (done && grayDone) Muted else Ink,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
+            TaskTitle(title, if (done && grayDone) Muted else Ink, activity, markStyle)
             if (badge != null) {
                 Text(
                     badge,
@@ -765,7 +816,9 @@ private fun DayReport(
     day: LocalDate,
     tasks: List<CalendarEntry>,
     onTask: (CalendarEntry) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    workoutTypes: List<WorkoutType> = emptyList(),
+    markStyle: Int = 1
 ) {
     val epoch = day.toEpochDay()
     val done = tasks.count { (it.postponed != epoch || it.day == epoch) && (it.done || it.state == TaskKept) }
@@ -800,6 +853,8 @@ private fun DayReport(
                     onOpen = { onTask(task) },
                     badge = if (moved) "перенесено" else null,
                     badgeColor = Muted,
+                    activity = taskActivity(task.activity, workoutTypes),
+                    markStyle = markStyle,
                     note = task.comment.takeIf { it.isNotBlank() },
                     showArrow = false
                 )
@@ -927,12 +982,14 @@ private fun TaskEditorSheet(
     task: CalendarEntry,
     deleteLabel: String,
     onDismiss: () -> Unit,
-    onSave: (String, String) -> Unit,
-    onDelete: () -> Unit
+    onSave: (String, String, String) -> Unit,
+    onDelete: () -> Unit,
+    activities: List<TaskActivity> = emptyList()
 ) {
     var title by remember(task.id) { mutableStateOf(task.text) }
     var detail by remember(task.id) { mutableStateOf(task.detail) }
     var describe by remember(task.id) { mutableStateOf(task.detail.isNotBlank()) }
+    var activity by remember(task.id) { mutableStateOf(task.activity) }
     val colors = darkFields()
     FullScreenAddSheet(onDismiss = onDismiss, color = Black, instant = true) {
         Column(
@@ -978,6 +1035,8 @@ private fun TaskEditorSheet(
                         colors = colors
                     )
                 }
+                Spacer(Modifier.height(12.dp))
+                ActivityPicker(activities, activity) { activity = it }
                 if (task.comment.isNotBlank()) {
                     Spacer(Modifier.height(16.dp))
                     Text(
@@ -1009,7 +1068,7 @@ private fun TaskEditorSheet(
                 }
                 PressButton("Сохранить", sound = false, color = ButtonFace, lip = 4.dp) {
                     if (title.trim().isEmpty()) return@PressButton
-                    onSave(title, detail)
+                    onSave(title, detail, activity)
                 }
                 TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) {
                     Text(deleteLabel, color = DeleteRed, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -1085,11 +1144,13 @@ private fun SilverButton(text: String, arrow: Boolean = false, onClick: () -> Un
 @Composable
 private fun NewTaskSheet(
     onDismiss: () -> Unit,
-    onAdd: (String, String) -> Unit,
-    onBacklog: (() -> Unit)? = null
+    onAdd: (String, String, String) -> Unit,
+    onBacklog: (() -> Unit)? = null,
+    activities: List<TaskActivity> = emptyList()
 ) {
     var title by remember { mutableStateOf("") }
     var detail by remember { mutableStateOf("") }
+    var activity by remember { mutableStateOf("") }
     val colors = darkFields()
     FullScreenAddSheet(onDismiss = onDismiss, color = Black) {
         Column(
@@ -1133,6 +1194,8 @@ private fun NewTaskSheet(
                     shape = RoundedCornerShape(16.dp),
                     colors = colors
                 )
+                Spacer(Modifier.height(12.dp))
+                ActivityPicker(activities, activity) { activity = it }
             }
             Column(
                 Modifier
@@ -1143,7 +1206,7 @@ private fun NewTaskSheet(
                 PressButton("Добавить", sound = false, color = ButtonFace, lip = 4.dp, lipColor = Silver) {
                     val clean = title.trim()
                     if (clean.isEmpty()) return@PressButton
-                    onAdd(clean, detail.trim())
+                    onAdd(clean, detail.trim(), activity)
                 }
                 if (onBacklog != null) {
                     Spacer(Modifier.height(12.dp))
@@ -1268,7 +1331,7 @@ private fun RoutineSheet(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "Один список на каждый день. Укажите тренировку, выбрав задание.",
+                "Один список на каждый день. Укажите активность, выбрав задание.",
                 modifier = Modifier.fillMaxWidth(),
                 color = Muted,
                 textAlign = TextAlign.Center
@@ -1393,7 +1456,7 @@ private fun RitualEditor(
                     Text(error.orEmpty(), color = DeleteRed)
                     Spacer(Modifier.height(8.dp))
                 }
-                SilverButton(kind?.title ?: "Выбрать тренировку") { picking = true }
+                SilverButton(kind?.title ?: "Выбрать активность") { picking = true }
                 Spacer(Modifier.height(12.dp))
                 PressButton("Сохранить", sound = false, color = ButtonFace, lip = 4.dp) {
                     if (title.isBlank()) {
@@ -1466,7 +1529,7 @@ private fun RoutineWorkoutPicker(
                     .padding(horizontal = 20.dp)
             ) {
                 Text(
-                    "Тренировка",
+                    "Активность",
                     modifier = Modifier.fillMaxWidth(),
                     color = Ink,
                     fontSize = 32.sp,
@@ -1521,7 +1584,7 @@ private fun RoutineWorkoutPicker(
                 PressButton("Готово") {
                     val picked = kind
                     if (picked == null) {
-                        error = "Выбери тренировку"
+                        error = "Выбери активность"
                         return@PressButton
                     }
                     val built = measureWorkout(
@@ -1618,7 +1681,9 @@ private fun PlanTasksSheet(
     onDismiss: () -> Unit,
     onAdd: () -> Unit,
     onToggle: (Long, Boolean) -> Unit,
-    onOpen: (CalendarEntry) -> Unit
+    onOpen: (CalendarEntry) -> Unit,
+    workoutTypes: List<WorkoutType> = emptyList(),
+    markStyle: Int = 1
 ) {
     FullScreenAddSheet(onDismiss = onDismiss, color = Black) {
         Column(
@@ -1643,7 +1708,14 @@ private fun PlanTasksSheet(
             ) {
                 items(settled(tasks), key = { it.id }) { task ->
                     Box(Modifier.animateItem()) {
-                        SameRow(task.text, task.done, { onToggle(task.id, !task.done) }, { onOpen(task) })
+                        SameRow(
+                            task.text,
+                            task.done,
+                            { onToggle(task.id, !task.done) },
+                            { onOpen(task) },
+                            activity = taskActivity(task.activity, workoutTypes),
+                            markStyle = markStyle
+                        )
                     }
                 }
                 item { Spacer(Modifier.height(12.dp)) }
@@ -1668,7 +1740,9 @@ private fun AllTasksSheet(
     onToggle: ((Long, Boolean) -> Unit)? = null,
     onPlace: ((CalendarEntry) -> Unit)? = null,
     currentDay: Long? = null,
-    currentBlock: Int? = null
+    currentBlock: Int? = null,
+    workoutTypes: List<WorkoutType> = emptyList(),
+    markStyle: Int = 1
 ) {
     var doneTab by remember { mutableStateOf(false) }
     val unfinished = tasks.filter { task ->
@@ -1724,7 +1798,9 @@ private fun AllTasksSheet(
                         showDate = showDate,
                         badge = badge,
                         onOpen = { onOpen(task) },
-                        onPlace = place
+                        onPlace = place,
+                        activity = taskActivity(task.activity, workoutTypes),
+                        markStyle = markStyle
                     )
                 }
                 Spacer(Modifier.height(20.dp))
@@ -1759,7 +1835,9 @@ private fun AllTaskRow(
     showDate: Boolean,
     badge: String?,
     onOpen: () -> Unit,
-    onPlace: (() -> Unit)?
+    onPlace: (() -> Unit)?,
+    activity: TaskActivity? = null,
+    markStyle: Int = 1
 ) {
     val open by rememberUpdatedState(onOpen)
     Column(Modifier.fillMaxWidth()) {
@@ -1783,11 +1861,20 @@ private fun AllTaskRow(
                 .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (activity != null && markStyle == 1) {
+                Box(
+                    Modifier
+                        .padding(end = 8.dp)
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(activity.color)
+                )
+            }
             Box(
                 Modifier
                     .padding(end = 10.dp)
-                    .size(width = 2.dp, height = 18.dp)
-                    .background(Ink)
+                    .size(width = if (activity != null && markStyle == 3) 4.dp else 2.dp, height = 18.dp)
+                    .background(if (activity != null && markStyle == 3) activity.color else Ink)
             )
             Column(Modifier.weight(1f)) {
                 Text(
@@ -1796,6 +1883,9 @@ private fun AllTaskRow(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Medium
                 )
+                if (activity != null && markStyle == 2) {
+                    Text(text = activity.title, color = activity.color, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
                 if (badge != null) {
                     Text(text = badge, color = Muted, fontSize = 12.sp)
                 }
@@ -1812,6 +1902,71 @@ private fun AllTaskRow(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun TaskTitle(title: String, color: Color, activity: TaskActivity?, markStyle: Int) {
+    if (activity != null && markStyle == 1) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Box(
+                Modifier
+                    .padding(end = 8.dp)
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(activity.color)
+            )
+            Text(
+                text = title,
+                color = color,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+        }
+        return
+    }
+    Text(
+        text = title,
+        color = color,
+        fontSize = 16.sp,
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth()
+    )
+    if (activity != null && markStyle == 2) {
+        Text(
+            text = activity.title,
+            color = activity.color,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun ActivityPicker(
+    activities: List<TaskActivity>,
+    selected: String,
+    onPick: (String) -> Unit
+) {
+    Text(
+        "Категория",
+        modifier = Modifier.fillMaxWidth(),
+        color = Muted,
+        fontSize = 13.sp,
+        textAlign = TextAlign.Center
+    )
+    Spacer(Modifier.height(8.dp))
+    ShadowButton("Без категории", wall = if (selected.isBlank()) Ink else Silver) { onPick("") }
+    activities.forEach { item ->
+        ShadowButton(item.title, wall = if (selected == item.key) item.color else Silver) { onPick(item.key) }
     }
 }
 

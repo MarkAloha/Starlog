@@ -40,7 +40,7 @@ interface EntryDao {
 
 @Database(
     entities = [FoodEntry::class, Favorite::class, Workout::class, WeighIn::class, BarcodeFood::class, WorkoutType::class, CalendarEntry::class, MonthNote::class],
-    version = 14,
+    version = 15,
     exportSchema = false
 )
 abstract class CalorieDatabase : RoomDatabase() {
@@ -83,7 +83,8 @@ abstract class CalorieDatabase : RoomDatabase() {
                     MIGRATION_10_11,
                     MIGRATION_11_12,
                     MIGRATION_12_13,
-                    MIGRATION_13_14
+                    MIGRATION_13_14,
+                    MIGRATION_14_15
                 ).build().also { instance = it }
             }
         }
@@ -114,6 +115,12 @@ private val MIGRATION_2_3 = object : Migration(2, 3) {
                 "`sets` INTEGER NOT NULL, " +
                 "`doneAt` INTEGER NOT NULL)"
         )
+    }
+}
+
+private val MIGRATION_14_15 = object : Migration(14, 15) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `calendar_entries` ADD COLUMN `activity` TEXT NOT NULL DEFAULT ''")
     }
 }
 

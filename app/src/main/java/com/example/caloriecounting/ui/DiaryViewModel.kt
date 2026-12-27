@@ -176,7 +176,8 @@ class DiaryViewModel(
                 val minute = draft.minute.coerceIn(0, 1439)
                 val block = if (draft.block == TaskSleep) TaskSleep else TaskDay
                 val id = if (draft.id > 0L && existing.any { it.id == draft.id }) {
-                    calendarDao.update(draft.id, draft.text, draft.color, draft.notify, minute, block, draft.done, draft.detail)
+                    val kept = existing.first { it.id == draft.id }.activity
+                    calendarDao.update(draft.id, draft.text, draft.color, draft.notify, minute, block, draft.done, draft.detail, kept)
                     draft.id
                 } else {
                     calendarDao.insert(
@@ -212,7 +213,7 @@ class DiaryViewModel(
         }
     }
 
-    fun addTask(day: LocalDate, block: Int, text: String, detail: String = "") {
+    fun addTask(day: LocalDate, block: Int, text: String, detail: String = "", activity: String = "") {
         val clean = text.trim().take(400)
         if (clean.isEmpty()) return
         val slot = if (block == TaskSleep) TaskSleep else TaskDay
@@ -225,7 +226,8 @@ class DiaryViewModel(
                     notify = false,
                     block = slot,
                     origin = slot,
-                    detail = detail.trim().take(400)
+                    detail = detail.trim().take(400),
+                    activity = activity.trim().take(80)
                 )
             )
             remindTomorrowFirstStage()
@@ -529,10 +531,11 @@ class DiaryViewModel(
         }
     }
 
-    fun updateTask(task: CalendarEntry, text: String, detail: String) {
+    fun updateTask(task: CalendarEntry, text: String, detail: String, activity: String = task.activity) {
         val clean = text.trim().take(400)
         if (task.id <= 0L || clean.isEmpty()) return
         val notes = detail.trim().take(400)
+        val mark = activity.trim().take(80)
         viewModelScope.launch(Dispatchers.IO) {
             calendarDao.update(
                 task.id,
@@ -542,12 +545,13 @@ class DiaryViewModel(
                 task.minute,
                 task.block,
                 task.done,
-                notes
+                notes,
+                mark
             )
             if (task.notify) {
                 CalendarReminders.schedule(
                     appContext,
-                    task.copy(text = clean, detail = notes)
+                    task.copy(text = clean, detail = notes, activity = mark)
                 )
             }
             DayWidget.refresh(appContext)

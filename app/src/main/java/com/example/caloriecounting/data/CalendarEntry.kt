@@ -33,7 +33,8 @@ data class CalendarEntry(
     @ColumnInfo(defaultValue = "''") val comment: String = "",
     @ColumnInfo(defaultValue = "0") val state: Int = TaskLive,
     @ColumnInfo(defaultValue = "0") val origin: Int = TaskDay,
-    @ColumnInfo(defaultValue = "0") val postponed: Long = 0
+    @ColumnInfo(defaultValue = "0") val postponed: Long = 0,
+    @ColumnInfo(defaultValue = "''") val activity: String = ""
 )
 
 data class DayDraft(
@@ -76,8 +77,8 @@ interface CalendarDao {
     @Query("DELETE FROM calendar_entries")
     suspend fun deleteAll()
 
-    @Query("UPDATE calendar_entries SET text = :text, color = :color, notify = :notify, minute = :minute, block = :block, done = :done, detail = :detail WHERE id = :id")
-    suspend fun update(id: Long, text: String, color: Int, notify: Boolean, minute: Int, block: Int, done: Boolean, detail: String)
+    @Query("UPDATE calendar_entries SET text = :text, color = :color, notify = :notify, minute = :minute, block = :block, done = :done, detail = :detail, activity = :activity WHERE id = :id")
+    suspend fun update(id: Long, text: String, color: Int, notify: Boolean, minute: Int, block: Int, done: Boolean, detail: String, activity: String)
 
     @Query("UPDATE calendar_entries SET done = :done, doneAt = :doneAt WHERE id = :id AND state = :live")
     suspend fun setDone(id: Long, done: Boolean, doneAt: Long, live: Int)

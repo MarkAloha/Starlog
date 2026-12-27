@@ -91,6 +91,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.withTimeoutOrNull
 import com.example.caloriecounting.data.CalendarEntry
+import com.example.caloriecounting.data.WorkoutType
 import com.example.caloriecounting.data.DayDraft
 import com.example.caloriecounting.data.MonthNote
 import com.example.caloriecounting.data.TaskDay
@@ -133,6 +134,7 @@ fun CalendarScreen(
     onSaveDay: (LocalDate, List<DayDraft>) -> Unit,
     onSaveMonth: (YearMonth, String) -> Unit,
     bottomInset: Dp = 0.dp,
+    workoutTypes: List<WorkoutType> = emptyList(),
     modifier: Modifier = Modifier,
     today: LocalDate = LocalDate.now()
 ) {
@@ -238,6 +240,7 @@ fun CalendarScreen(
             day = day,
             entries = byDay[day.toEpochDay()].orEmpty(),
             bottomInset = bottomInset,
+            workoutTypes = workoutTypes,
             onSave = {
                 onSaveDay(day, it)
                 dayOpen = null
@@ -421,7 +424,8 @@ private fun DaySheet(
     day: LocalDate,
     entries: List<CalendarEntry>,
     bottomInset: Dp,
-    onSave: (List<DayDraft>) -> Unit
+    onSave: (List<DayDraft>) -> Unit,
+    workoutTypes: List<WorkoutType> = emptyList()
 ) {
     val context = LocalContext.current
     var drafts by remember(day) {
@@ -520,6 +524,22 @@ private fun DaySheet(
                                 shape = RoundedCornerShape(16.dp),
                                 colors = fieldColors
                             )
+                            val marked = entries.firstOrNull { it.id == draft.id }?.let { taskActivity(it.activity, workoutTypes) }
+                            if (marked != null) {
+                                Row(
+                                    Modifier.padding(top = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .padding(end = 8.dp)
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(marked.color)
+                                    )
+                                    Text(marked.title, color = marked.color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
                             Spacer(Modifier.height(8.dp))
                             OutlinedTextField(
                                 value = draft.detail,

@@ -2,6 +2,7 @@ package com.example.caloriecounting.ui
 
 import androidx.compose.ui.graphics.Color
 import com.example.caloriecounting.data.RitualItem
+import com.example.caloriecounting.data.WorkoutType
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import org.json.JSONArray
@@ -66,7 +67,29 @@ fun Workout.displayTitle(): String {
 
 fun Workout.displayColor(): Color {
     if (!isCustom()) return kindOf().color
-    return customColors[abs(displayTitle().hashCode()) % customColors.size]
+    return customActivityColor(displayTitle())
+}
+
+data class TaskActivity(
+    val key: String,
+    val title: String,
+    val color: Color
+)
+
+fun customActivityColor(name: String): Color =
+    customColors[abs(name.hashCode()) % customColors.size]
+
+fun taskActivities(types: List<WorkoutType>): List<TaskActivity> {
+    val built = WorkoutKind.entries.map { TaskActivity(it.key, it.title, it.color) }
+    val custom = types.map { type ->
+        TaskActivity("custom:${type.id}", type.name, customActivityColor(type.name))
+    }
+    return built + custom
+}
+
+fun taskActivity(key: String, types: List<WorkoutType>): TaskActivity? {
+    if (key.isBlank()) return null
+    return taskActivities(types).firstOrNull { it.key == key }
 }
 
 fun Workout.detail(): String {
