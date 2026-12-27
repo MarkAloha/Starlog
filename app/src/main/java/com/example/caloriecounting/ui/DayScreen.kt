@@ -3,6 +3,7 @@ package com.example.caloriecounting.ui
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -1910,17 +1911,34 @@ private fun ActivityPicker(
     selected: String,
     onPick: (String) -> Unit
 ) {
-    Text(
-        "Категория",
-        modifier = Modifier.fillMaxWidth(),
-        color = Muted,
-        fontSize = 13.sp,
-        textAlign = TextAlign.Center
-    )
-    Spacer(Modifier.height(8.dp))
-    ShadowButton("Без категории", wall = if (selected.isBlank()) Ink else Silver) { onPick("") }
-    activities.forEach { item ->
-        ShadowButton(item.title, wall = if (selected == item.key) item.color else Silver) { onPick(item.key) }
+    var open by remember { mutableStateOf(false) }
+    val chosen = activities.firstOrNull { it.key == selected }
+    val label = chosen?.title ?: "Категория"
+    val wall = chosen?.color ?: Silver
+    ShadowButton(label, wall = wall) { open = !open }
+    AnimatedVisibility(
+        visible = open,
+        enter = expandVertically(
+            animationSpec = tween(340, easing = FastOutSlowInEasing),
+            expandFrom = Alignment.Top
+        ) + fadeIn(tween(280, easing = FastOutSlowInEasing)),
+        exit = shrinkVertically(
+            animationSpec = tween(280, easing = FastOutSlowInEasing),
+            shrinkTowards = Alignment.Top
+        ) + fadeOut(tween(200, easing = FastOutSlowInEasing))
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            ShadowButton("Без категории", wall = if (selected.isBlank()) Ink else Silver) {
+                onPick("")
+                open = false
+            }
+            activities.forEach { item ->
+                ShadowButton(item.title, wall = if (selected == item.key) item.color else Silver) {
+                    onPick(item.key)
+                    open = false
+                }
+            }
+        }
     }
 }
 
