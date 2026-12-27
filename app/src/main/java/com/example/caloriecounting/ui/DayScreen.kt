@@ -87,12 +87,20 @@ private val Black = Color(0xFF000000)
 private val ButtonFace = Color(0xFF2A2A2A)
 private val BlockWall = 8.dp
 private val BlockPress = 6.dp
+private val ButtonWall = 4.dp
+private val ButtonPress = 3.dp
 private val FaceShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
 private val WallShape = RoundedCornerShape(
     topStart = 18.dp,
     topEnd = 18.dp,
     bottomStart = BlockWall,
     bottomEnd = BlockWall
+)
+private val ButtonWallShape = RoundedCornerShape(
+    topStart = 18.dp,
+    topEnd = 18.dp,
+    bottomStart = ButtonWall,
+    bottomEnd = ButtonWall
 )
 private val Ink = Color(0xFFF4F4F4)
 private val Muted = Color(0xFFA0A0A0)
@@ -930,12 +938,12 @@ private fun ShadowButton(
     val view = LocalView.current
     val click by rememberUpdatedState(onClick)
     var held by remember { mutableStateOf(false) }
-    val drop by animateDpAsState(if (held) BlockPress else 0.dp, tween(70), label = "block-press")
+    val drop by animateDpAsState(if (held) ButtonPress else 0.dp, tween(70), label = "block-press")
     Box(
         Modifier
             .fillMaxWidth()
             .padding(top = gap)
-            .padding(bottom = BlockWall)
+            .padding(bottom = ButtonWall)
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
                     held = true
@@ -952,8 +960,8 @@ private fun ShadowButton(
         Box(
             Modifier
                 .matchParentSize()
-                .offset(y = BlockWall)
-                .clip(WallShape)
+                .offset(y = ButtonWall)
+                .clip(ButtonWallShape)
                 .background(wall)
         )
         Box(
@@ -1085,12 +1093,12 @@ private fun SilverButton(text: String, arrow: Boolean = false, onClick: () -> Un
     val view = LocalView.current
     val click by rememberUpdatedState(onClick)
     var held by remember { mutableStateOf(false) }
-    val drop by animateDpAsState(if (held) BlockPress else 0.dp, tween(70), label = "silver-press")
+    val drop by animateDpAsState(if (held) ButtonPress else 0.dp, tween(70), label = "silver-press")
     Box(
         Modifier
             .fillMaxWidth()
             .padding(top = 8.dp)
-            .padding(bottom = BlockWall)
+            .padding(bottom = ButtonWall)
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
                     held = true
@@ -1107,8 +1115,8 @@ private fun SilverButton(text: String, arrow: Boolean = false, onClick: () -> Un
         Box(
             Modifier
                 .matchParentSize()
-                .offset(y = BlockWall)
-                .clip(WallShape)
+                .offset(y = ButtonWall)
+                .clip(ButtonWallShape)
                 .background(Silver)
         )
         Box(
@@ -1229,14 +1237,14 @@ private fun PressButton(
     text: String,
     sound: Boolean = true,
     color: Color = Color.White,
-    lip: Dp = 8.dp,
+    lip: Dp = ButtonWall,
     lipColor: Color = Silver,
     onClick: () -> Unit
 ) {
     val view = LocalView.current
     var held by remember { mutableStateOf(false) }
-    val wall = if (lip < BlockWall) BlockWall else lip
-    val drop by animateDpAsState(if (held) BlockPress else 0.dp, tween(70), label = "press")
+    val wall = if (lip < ButtonWall) ButtonWall else lip
+    val drop by animateDpAsState(if (held) ButtonPress else 0.dp, tween(70), label = "press")
     Box(
         Modifier
             .fillMaxWidth()
@@ -1261,7 +1269,7 @@ private fun PressButton(
             Modifier
                 .matchParentSize()
                 .offset(y = wall)
-                .clip(WallShape)
+                .clip(ButtonWallShape)
                 .background(lipColor)
         )
         Box(
