@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.example.caloriecounting.R
 import com.example.caloriecounting.data.CalendarEntry
+import com.example.caloriecounting.data.WorkoutType
 import com.example.caloriecounting.data.completedTasksList
 import com.example.caloriecounting.data.completedTasksOn
 import com.example.caloriecounting.data.dayChartValue
@@ -99,6 +100,7 @@ fun ChartScreen(
     onLogWeight: (LocalDate, Int) -> Unit = { _, _ -> },
     onDeleteWeight: (Long) -> Unit = {},
     onWeightAnchors: (Int, Int) -> Unit = { _, _ -> },
+    workoutTypes: List<WorkoutType> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val today = LocalDate.now()
@@ -270,6 +272,7 @@ fun ChartScreen(
             date = opened,
             calendar = calendar,
             routineAt = routineDoneAt[opened.toEpochDay()],
+            workoutTypes = workoutTypes,
             onDismiss = { detailDay = null }
         )
     } else if (opened != null) {
@@ -688,7 +691,8 @@ private fun DayTasksDialog(
     date: LocalDate,
     calendar: List<CalendarEntry>,
     routineAt: Long?,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    workoutTypes: List<WorkoutType> = emptyList()
 ) {
     val day = date.toEpochDay()
     val done = completedTasksList(calendar, day)
@@ -730,25 +734,39 @@ private fun DayTasksDialog(
                     )
                 } else {
                     done.forEach { task ->
-                        Text(
-                            text = task.text,
-                            modifier = Modifier.padding(vertical = 6.dp),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
+                        ChartTaskLine(task, workoutTypes, MaterialTheme.colorScheme.onBackground)
                     }
                     open.forEach { task ->
-                        Text(
-                            text = task.text,
-                            modifier = Modifier.padding(vertical = 6.dp),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        ChartTaskLine(task, workoutTypes, MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         }
     )
+}
+
+@Composable
+private fun ChartTaskLine(task: CalendarEntry, workoutTypes: List<WorkoutType>, color: Color) {
+    val activity = taskActivity(task.activity, workoutTypes)
+    Row(
+        Modifier.padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (activity != null) {
+            Box(
+                Modifier
+                    .padding(end = 8.dp)
+                    .size(width = 4.dp, height = 18.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(activity.color)
+            )
+        }
+        Text(
+            text = task.text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = color
+        )
+    }
 }
 
 @Composable

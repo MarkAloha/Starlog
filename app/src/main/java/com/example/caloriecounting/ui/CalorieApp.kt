@@ -128,7 +128,7 @@ private enum class AppTab(val label: String) {
     Day("День"),
     Food("Еда"),
     Diary("Календарь"),
-    Workout("Тренировки"),
+    Workout("Активности"),
     Chart("График")
 }
 
@@ -302,10 +302,10 @@ private fun CalorieScaffold(
     onRemoveTask: (Long) -> Unit = {},
     onToggleRitual: (Long) -> Unit = {},
     onSaveMorning: (List<RitualItem>, Int, Int) -> Unit = { _, _, _ -> },
-    onAddTask: (LocalDate, Int, String, String) -> Unit = { _, _, _, _ -> },
+    onAddTask: (LocalDate, Int, String, String, String) -> Unit = { _, _, _, _, _ -> },
     onPlaceTask: (Long, LocalDate, Int) -> Unit = { _, _, _ -> },
     onToggleTask: (Long, Boolean) -> Unit = { _, _ -> },
-    onUpdateTask: (CalendarEntry, String, String) -> Unit = { _, _, _ -> },
+    onUpdateTask: (CalendarEntry, String, String, String) -> Unit = { _, _, _, _ -> },
     onCommentTask: (Long, String) -> Unit = { _, _ -> },
     dayReport: Long? = null,
     onDismissReport: () -> Unit = {},
@@ -643,6 +643,7 @@ private fun CalorieScaffold(
                 onDeleteTask = onDeleteTask,
                 onRemoveTask = onRemoveTask,
                 bodyKg = bodyKg,
+                workoutTypes = workoutTypes,
                 modifier = Modifier.padding(padding).consumeWindowInsets(padding)
             )
 
@@ -654,6 +655,7 @@ private fun CalorieScaffold(
                 onSaveDay = onSaveCalendarDay,
                 onSaveMonth = onSaveMonthNote,
                 bottomInset = padding.calculateBottomPadding(),
+                workoutTypes = workoutTypes,
                 modifier = Modifier.padding(padding).consumeWindowInsets(padding)
             )
 
@@ -694,6 +696,7 @@ private fun CalorieScaffold(
                 onLogWeight = onLogWeight,
                 onDeleteWeight = onDeleteWeight,
                 onWeightAnchors = onWeightAnchors,
+                workoutTypes = workoutTypes,
                 modifier = Modifier.padding(padding).consumeWindowInsets(padding)
             )
         }

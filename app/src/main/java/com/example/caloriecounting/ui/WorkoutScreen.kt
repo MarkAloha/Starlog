@@ -107,7 +107,7 @@ fun WorkoutScreen(
                     Text("Пустой день", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "Добавь тренировку — она появится в этом списке.",
+                        text = "Добавь активность — она появится в этом списке.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -137,7 +137,7 @@ fun WorkoutScreen(
                 contentColor = MaterialTheme.colorScheme.inverseOnSurface
             )
         ) {
-            Text("Добавить тренировку", style = MaterialTheme.typography.bodyLarge)
+            Text("Добавить активность", style = MaterialTheme.typography.bodyLarge)
         }
     }
     val opened = editing
@@ -260,7 +260,7 @@ fun WorkoutForm(
         }
         val type = selectedType
         if (type == null || selectedLabels.isEmpty()) {
-            error = "Выбери тренировку"
+            error = "Выбери активность"
             return
         }
         if (customValues.size != selectedLabels.size || customValues.any { it.toIntOrNull()?.let { value -> value > 0 } != true }) {
@@ -294,7 +294,7 @@ fun WorkoutForm(
             Spacer(Modifier.height(8.dp))
             if (making) {
                 Text(
-                    text = if (editingId == null) "Новая тренировка" else "Поля тренировки",
+                    text = if (editingId == null) "Новая активность" else "Поля активности",
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -458,7 +458,7 @@ fun WorkoutForm(
                     .padding(horizontal = 20.dp)
                     .height(48.dp)
             ) {
-                Text("Своя тренировка", style = MaterialTheme.typography.bodyLarge)
+                Text("Своя активность", style = MaterialTheme.typography.bodyLarge)
             }
         }
         Button(

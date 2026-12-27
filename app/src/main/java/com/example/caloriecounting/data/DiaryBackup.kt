@@ -112,6 +112,7 @@ object DiaryBackupCodec {
                     .put("detail", item.detail)
                     .put("comment", item.comment)
                     .put("postponed", item.postponed)
+                    .put("activity", item.activity)
             )
         }
         val months = JSONArray()
@@ -367,7 +368,8 @@ object DiaryBackupCodec {
                     state = state,
                     detail = item.optString("detail").trim().take(400),
                     comment = item.optString("comment").trim().take(400),
-                    postponed = item.optLong("postponed", 0L).coerceAtLeast(0L)
+                    postponed = item.optLong("postponed", 0L).coerceAtLeast(0L),
+                    activity = item.optString("activity").trim().take(80)
                 )
             )
         }
