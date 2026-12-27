@@ -526,19 +526,13 @@ private fun DaySheet(
                             )
                             val marked = entries.firstOrNull { it.id == draft.id }?.let { taskActivity(it.activity, workoutTypes) }
                             if (marked != null) {
-                                Row(
-                                    Modifier.padding(top = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        Modifier
-                                            .padding(end = 8.dp)
-                                            .size(10.dp)
-                                            .clip(CircleShape)
-                                            .background(marked.color)
-                                    )
-                                    Text(marked.title, color = marked.color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                }
+                                Box(
+                                    Modifier
+                                        .padding(top = 8.dp)
+                                        .size(width = 4.dp, height = 18.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(marked.color)
+                                )
                             }
                             Spacer(Modifier.height(8.dp))
                             OutlinedTextField(

@@ -748,30 +748,24 @@ private fun DayTasksDialog(
 @Composable
 private fun ChartTaskLine(task: CalendarEntry, workoutTypes: List<WorkoutType>, color: Color) {
     val activity = taskActivity(task.activity, workoutTypes)
-    Column(Modifier.padding(vertical = 6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (activity != null) {
-                Box(
-                    Modifier
-                        .padding(end = 8.dp)
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(activity.color)
-                )
-            }
-            Text(
-                text = task.text,
-                style = MaterialTheme.typography.bodyLarge,
-                color = color
-            )
-        }
+    Row(
+        Modifier.padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         if (activity != null) {
-            Text(
-                text = activity.title,
-                style = MaterialTheme.typography.bodyMedium,
-                color = activity.color
+            Box(
+                Modifier
+                    .padding(end = 8.dp)
+                    .size(width = 4.dp, height = 18.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(activity.color)
             )
         }
+        Text(
+            text = task.text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = color
+        )
     }
 }
 

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,7 +28,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -40,7 +38,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -133,7 +130,6 @@ fun DayScreen(
     var planOpen by remember { mutableStateOf(false) }
     var tomorrowBlock by remember { mutableStateOf<Int?>(null) }
     var adding by remember { mutableStateOf<((String, String, String) -> Unit)?>(null) }
-    var markStyle by remember { mutableIntStateOf(1) }
     val activities = remember(workoutTypes) { taskActivities(workoutTypes) }
     var addingPlace by remember { mutableStateOf<Pair<LocalDate, Int>?>(null) }
     var picking by remember { mutableStateOf(false) }
@@ -198,8 +194,6 @@ fun DayScreen(
             onRoutineItem = onToggleRitual,
             onRoutine = { routineOpen = true },
             workoutTypes = workoutTypes,
-            markStyle = markStyle,
-            onCycleMark = { markStyle = if (markStyle == 3) 1 else markStyle + 1 },
             modifier = Modifier.fillMaxSize()
         )
         PhaseDay -> StagePage(
@@ -223,8 +217,6 @@ fun DayScreen(
             },
             plan = { planOpen = true },
             workoutTypes = workoutTypes,
-            markStyle = markStyle,
-            onCycleMark = { markStyle = if (markStyle == 3) 1 else markStyle + 1 },
             modifier = Modifier.fillMaxSize()
         )
         PhaseHold -> HoldPage(
@@ -271,8 +263,7 @@ fun DayScreen(
             },
             onToggle = onToggleTask,
             onOpen = { openTask(it) },
-            workoutTypes = workoutTypes,
-            markStyle = markStyle
+            workoutTypes = workoutTypes
         )
     }
     adding?.let { save ->
@@ -319,8 +310,7 @@ fun DayScreen(
                 readingFromAll = true
                 reading = it
             },
-            workoutTypes = workoutTypes,
-            markStyle = markStyle
+            workoutTypes = workoutTypes
         )
     }
     reading?.let { task ->
@@ -354,7 +344,6 @@ fun DayScreen(
             day = shownReport,
             tasks = reportTasks,
             workoutTypes = workoutTypes,
-            markStyle = markStyle,
             onTask = { commenting = it },
             onClose = {
                 commenting = null
@@ -480,9 +469,7 @@ private fun StagePage(
     onRoutineItem: (Long) -> Unit = {},
     onRoutine: () -> Unit = {},
     plan: (() -> Unit)? = null,
-    workoutTypes: List<WorkoutType> = emptyList(),
-    markStyle: Int = 1,
-    onCycleMark: () -> Unit = {}
+    workoutTypes: List<WorkoutType> = emptyList()
 ) {
     Column(modifier.fillMaxSize().background(Black)) {
         LazyColumn(
@@ -538,14 +525,7 @@ private fun StagePage(
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                         val routineReady = routineItems.isEmpty() || routineDone
                         val closed = routineReady && tasks.isNotEmpty() && tasks.all { it.done }
-                        Text(
-                            date,
-                            modifier = Modifier.pointerInput(Unit) {
-                                detectTapGestures(onLongPress = { onCycleMark() })
-                            },
-                            color = if (closed) DoneGreen else Ink,
-                            style = MaterialTheme.typography.titleMedium
-                        )
+                        Text(date, color = if (closed) DoneGreen else Ink, style = MaterialTheme.typography.titleMedium)
                     }
                 }
             }
@@ -568,8 +548,7 @@ private fun StagePage(
                         task.done,
                         { onToggle(task.id, !task.done) },
                         { onOpen(task) },
-                        activity = taskActivity(task.activity, workoutTypes),
-                        markStyle = markStyle
+                        activity = taskActivity(task.activity, workoutTypes)
                     )
                 }
             }
@@ -642,8 +621,7 @@ private fun SameRow(
     checkEnabled: Boolean = true,
     showArrow: Boolean = false,
     grayDone: Boolean = true,
-    activity: TaskActivity? = null,
-    markStyle: Int = 1
+    activity: TaskActivity? = null
 ) {
     val context = LocalContext.current
     if (!showArrow) {
@@ -696,7 +674,7 @@ private fun SameRow(
                     .clip(FaceShape)
                     .background(ButtonFace)
             ) {
-                if (activity != null && markStyle == 3) {
+                if (activity != null) {
                     Box(
                         Modifier
                             .align(Alignment.CenterStart)
@@ -712,7 +690,14 @@ private fun SameRow(
                         .padding(vertical = 8.dp, horizontal = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    TaskTitle(title, Ink, activity, markStyle)
+                    Text(
+                        text = title,
+                        color = Ink,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     if (badge != null) {
                         Text(
                             badge,
@@ -762,7 +747,7 @@ private fun SameRow(
                 .padding(vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
-        if (activity != null && markStyle == 3) {
+        if (activity != null) {
             Box(
                 Modifier
                     .align(Alignment.CenterStart)
@@ -778,7 +763,14 @@ private fun SameRow(
                 .padding(horizontal = if (showArrow) 48.dp else 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            TaskTitle(title, if (done && grayDone) Muted else Ink, activity, markStyle)
+            Text(
+                text = title,
+                color = if (done && grayDone) Muted else Ink,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
             if (badge != null) {
                 Text(
                     badge,
@@ -817,8 +809,7 @@ private fun DayReport(
     tasks: List<CalendarEntry>,
     onTask: (CalendarEntry) -> Unit,
     onClose: () -> Unit,
-    workoutTypes: List<WorkoutType> = emptyList(),
-    markStyle: Int = 1
+    workoutTypes: List<WorkoutType> = emptyList()
 ) {
     val epoch = day.toEpochDay()
     val done = tasks.count { (it.postponed != epoch || it.day == epoch) && (it.done || it.state == TaskKept) }
@@ -854,7 +845,6 @@ private fun DayReport(
                     badge = if (moved) "перенесено" else null,
                     badgeColor = Muted,
                     activity = taskActivity(task.activity, workoutTypes),
-                    markStyle = markStyle,
                     note = task.comment.takeIf { it.isNotBlank() },
                     showArrow = false
                 )
@@ -1682,8 +1672,7 @@ private fun PlanTasksSheet(
     onAdd: () -> Unit,
     onToggle: (Long, Boolean) -> Unit,
     onOpen: (CalendarEntry) -> Unit,
-    workoutTypes: List<WorkoutType> = emptyList(),
-    markStyle: Int = 1
+    workoutTypes: List<WorkoutType> = emptyList()
 ) {
     FullScreenAddSheet(onDismiss = onDismiss, color = Black) {
         Column(
@@ -1713,8 +1702,7 @@ private fun PlanTasksSheet(
                             task.done,
                             { onToggle(task.id, !task.done) },
                             { onOpen(task) },
-                            activity = taskActivity(task.activity, workoutTypes),
-                            markStyle = markStyle
+                            activity = taskActivity(task.activity, workoutTypes)
                         )
                     }
                 }
@@ -1741,8 +1729,7 @@ private fun AllTasksSheet(
     onPlace: ((CalendarEntry) -> Unit)? = null,
     currentDay: Long? = null,
     currentBlock: Int? = null,
-    workoutTypes: List<WorkoutType> = emptyList(),
-    markStyle: Int = 1
+    workoutTypes: List<WorkoutType> = emptyList()
 ) {
     var doneTab by remember { mutableStateOf(false) }
     val unfinished = tasks.filter { task ->
@@ -1799,8 +1786,7 @@ private fun AllTasksSheet(
                         badge = badge,
                         onOpen = { onOpen(task) },
                         onPlace = place,
-                        activity = taskActivity(task.activity, workoutTypes),
-                        markStyle = markStyle
+                        activity = taskActivity(task.activity, workoutTypes)
                     )
                 }
                 Spacer(Modifier.height(20.dp))
@@ -1836,8 +1822,7 @@ private fun AllTaskRow(
     badge: String?,
     onOpen: () -> Unit,
     onPlace: (() -> Unit)?,
-    activity: TaskActivity? = null,
-    markStyle: Int = 1
+    activity: TaskActivity? = null
 ) {
     val open by rememberUpdatedState(onOpen)
     Column(Modifier.fillMaxWidth()) {
@@ -1861,20 +1846,11 @@ private fun AllTaskRow(
                 .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (activity != null && markStyle == 1) {
-                Box(
-                    Modifier
-                        .padding(end = 8.dp)
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(activity.color)
-                )
-            }
             Box(
                 Modifier
                     .padding(end = 10.dp)
-                    .size(width = if (activity != null && markStyle == 3) 4.dp else 2.dp, height = 18.dp)
-                    .background(if (activity != null && markStyle == 3) activity.color else Ink)
+                    .size(width = if (activity != null) 4.dp else 2.dp, height = 18.dp)
+                    .background(activity?.color ?: Ink)
             )
             Column(Modifier.weight(1f)) {
                 Text(
@@ -1883,9 +1859,6 @@ private fun AllTaskRow(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Medium
                 )
-                if (activity != null && markStyle == 2) {
-                    Text(text = activity.title, color = activity.color, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
                 if (badge != null) {
                     Text(text = badge, color = Muted, fontSize = 12.sp)
                 }
@@ -1902,51 +1875,6 @@ private fun AllTaskRow(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun TaskTitle(title: String, color: Color, activity: TaskActivity?, markStyle: Int) {
-    if (activity != null && markStyle == 1) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Box(
-                Modifier
-                    .padding(end = 8.dp)
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(activity.color)
-            )
-            Text(
-                text = title,
-                color = color,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
-            )
-        }
-        return
-    }
-    Text(
-        text = title,
-        color = color,
-        fontSize = 16.sp,
-        fontWeight = FontWeight.Bold,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth()
-    )
-    if (activity != null && markStyle == 2) {
-        Text(
-            text = activity.title,
-            color = activity.color,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
     }
 }
 
