@@ -75,6 +75,7 @@ import com.example.caloriecounting.data.formatRemaining
 import com.example.caloriecounting.data.routineChecks
 import com.example.caloriecounting.data.routineComplete
 import com.example.caloriecounting.data.WorkoutType
+import com.example.caloriecounting.data.inputLabels
 import com.example.caloriecounting.data.stageDay
 import java.time.Duration
 import java.time.LocalDate
@@ -124,10 +125,10 @@ fun DayScreen(
     onToggleRoutine: () -> Unit,
     onToggleRitual: (Long) -> Unit = {},
     onSaveMorning: (List<RitualItem>, Int, Int) -> Unit,
-    onAddTask: (LocalDate, Int, String, String, String) -> Unit,
+    onAddTask: (LocalDate, Int, String, String, TaskSport) -> Unit,
     onPlaceTask: (Long, LocalDate, Int) -> Unit,
     onToggleTask: (Long, Boolean) -> Unit,
-    onUpdateTask: (CalendarEntry, String, String, String) -> Unit,
+    onUpdateTask: (CalendarEntry, String, String, TaskSport) -> Unit,
     onCommentTask: (Long, String) -> Unit,
     reportDay: LocalDate? = null,
     onDismissReport: () -> Unit = {},
@@ -142,7 +143,7 @@ fun DayScreen(
     var routineOpen by remember { mutableStateOf(false) }
     var planOpen by remember { mutableStateOf(false) }
     var tomorrowBlock by remember { mutableStateOf<Int?>(null) }
-    var adding by remember { mutableStateOf<((String, String, String) -> Unit)?>(null) }
+    var adding by remember { mutableStateOf<((String, String, TaskSport) -> Unit)?>(null) }
     val activities = remember(workoutTypes) { taskActivities(workoutTypes) }
     var addingPlace by remember { mutableStateOf<Pair<LocalDate, Int>?>(null) }
     var picking by remember { mutableStateOf(false) }
@@ -184,6 +185,14 @@ fun DayScreen(
         readingFromAll = false
         reading = task
     }
+    fun toggleTask(id: Long, done: Boolean) {
+        val task = entries.firstOrNull { it.id == id }
+        if (done && task != null && !taskSportReady(task.sport(), workoutTypes, bodyKg)) {
+            openTask(task)
+        } else {
+            onToggleTask(id, done)
+        }
+    }
     when (phase) {
         PhaseSleep -> StagePage(
             action = "Завершить",
@@ -193,10 +202,10 @@ fun DayScreen(
             onAction = onFinishSecond,
             onRestart = onRestartDay,
             tasks = sleepTasks,
-            onToggle = onToggleTask,
+            onToggle = ::toggleTask,
             onOpen = { openTask(it) },
             onAdd = {
-                adding = { title, detail, activity -> onAddTask(today, TaskSleep, title, detail, activity) }
+                adding = { title, detail, sport -> onAddTask(today, TaskSleep, title, detail, sport) }
                 addingPlace = today to TaskSleep
             },
             plan = { planOpen = true },
@@ -222,10 +231,10 @@ fun DayScreen(
             onRoutineItem = onToggleRitual,
             onRoutine = { routineOpen = true },
             tasks = dayTasks,
-            onToggle = onToggleTask,
+            onToggle = ::toggleTask,
             onOpen = { openTask(it) },
             onAdd = {
-                adding = { title, detail, activity -> onAddTask(today, TaskDay, title, detail, activity) }
+                adding = { title, detail, sport -> onAddTask(today, TaskDay, title, detail, sport) }
                 addingPlace = today to TaskDay
             },
             plan = { planOpen = true },
@@ -236,7 +245,7 @@ fun DayScreen(
             timer = stageRemaining(now, 7),
             onRestart = onRestartDay,
             onAdd = {
-                adding = { title, detail, activity -> onAddTask(tomorrow, TaskDay, title, detail, activity) }
+                adding = { title, detail, sport -> onAddTask(tomorrow, TaskDay, title, detail, sport) }
                 addingPlace = tomorrow to TaskDay
             },
             onPlan = { planOpen = true }
@@ -271,10 +280,10 @@ fun DayScreen(
             tasks = planned,
             onDismiss = { tomorrowBlock = null },
             onAdd = {
-                adding = { title, detail, activity -> onAddTask(tomorrow, block, title, detail, activity) }
+                adding = { title, detail, sport -> onAddTask(tomorrow, block, title, detail, sport) }
                 addingPlace = tomorrow to block
             },
-            onToggle = onToggleTask,
+            onToggle = ::toggleTask,
             onOpen = { openTask(it) },
             workoutTypes = workoutTypes
         )
@@ -286,14 +295,16 @@ fun DayScreen(
                 addingPlace = null
                 picking = false
             },
-            onAdd = { title, detail, activity ->
-                save(title, detail, activity)
+            onAdd = { title, detail, sport ->
+                save(title, detail, sport)
                 adding = null
                 addingPlace = null
                 picking = false
             },
             onBacklog = addingPlace?.let { { picking = true } },
-            activities = activities
+            activities = activities,
+            workoutTypes = workoutTypes,
+            bodyKg = bodyKg
         )
     }
     val place = addingPlace
@@ -334,8 +345,8 @@ fun DayScreen(
                 reading = null
                 readingFromAll = false
             },
-            onSave = { title, detail, activity ->
-                onUpdateTask(task, title, detail, activity)
+            onSave = { title, detail, sport ->
+                onUpdateTask(task, title, detail, sport)
                 reading = null
                 readingFromAll = false
             },
@@ -344,7 +355,9 @@ fun DayScreen(
                 reading = null
                 readingFromAll = false
             },
-            activities = activities
+            activities = activities,
+            workoutTypes = workoutTypes,
+            bodyKg = bodyKg
         )
     }
     val shownReport = reportDay
@@ -989,14 +1002,22 @@ private fun TaskEditorSheet(
     task: CalendarEntry,
     deleteLabel: String,
     onDismiss: () -> Unit,
-    onSave: (String, String, String) -> Unit,
+    onSave: (String, String, TaskSport) -> Unit,
     onDelete: () -> Unit,
-    activities: List<TaskActivity> = emptyList()
+    activities: List<TaskActivity> = emptyList(),
+    workoutTypes: List<WorkoutType> = emptyList(),
+    bodyKg: Double = 70.0
 ) {
     var title by remember(task.id) { mutableStateOf(task.text) }
     var detail by remember(task.id) { mutableStateOf(task.detail) }
     var describe by remember(task.id) { mutableStateOf(task.detail.isNotBlank()) }
     var activity by remember(task.id) { mutableStateOf(task.activity) }
+    var minutes by remember(task.id) { mutableStateOf(task.activityMinutes.takeIf { it > 0 }?.toString().orEmpty()) }
+    var calories by remember(task.id) { mutableStateOf(task.activityKcal.takeIf { it > 0 }?.toString().orEmpty()) }
+    var amount by remember(task.id) { mutableStateOf(task.activityAmount.takeIf { it > 0 }?.toString().orEmpty()) }
+    var sets by remember(task.id) { mutableStateOf(task.activitySets.takeIf { it > 0 }?.toString().orEmpty()) }
+    var customValues by remember(task.id) { mutableStateOf(decodeActivityFields(task.activityFields)) }
+    var sportError by remember(task.id) { mutableStateOf<String?>(null) }
     val colors = darkFields()
     FullScreenAddSheet(onDismiss = onDismiss, color = Black, instant = true) {
         Column(
@@ -1045,7 +1066,31 @@ private fun TaskEditorSheet(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
-                ActivityPicker(activities, activity) { activity = it }
+                ActivityPicker(activities, activity) { picked ->
+                    activity = picked
+                    sportError = null
+                    customValues = emptyList()
+                }
+                TaskSportFields(
+                    activity = activity,
+                    workoutTypes = workoutTypes,
+                    bodyKg = bodyKg,
+                    minutes = minutes,
+                    calories = calories,
+                    amount = amount,
+                    sets = sets,
+                    customValues = customValues,
+                    colors = colors,
+                    onMinutes = { minutes = it; sportError = null },
+                    onCalories = { calories = it; sportError = null },
+                    onAmount = { amount = it; sportError = null },
+                    onSets = { sets = it; sportError = null },
+                    onCustom = { customValues = it; sportError = null }
+                )
+                if (sportError != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(sportError.orEmpty(), color = DeleteRed, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                }
                 if (task.comment.isNotBlank()) {
                     Spacer(Modifier.height(16.dp))
                     Text(
@@ -1078,7 +1123,12 @@ private fun TaskEditorSheet(
                 }
                 PressButton("Сохранить", sound = false, color = ButtonFace, lip = 4.dp) {
                     if (title.trim().isEmpty()) return@PressButton
-                    onSave(title, detail, activity)
+                    val sport = readTaskSport(activity, workoutTypes, minutes, calories, amount, sets, customValues)
+                    if (!taskSportReady(sport, workoutTypes, bodyKg)) {
+                        sportError = "Заполни поля"
+                        return@PressButton
+                    }
+                    onSave(title, detail, sport)
                 }
                 TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) {
                     Text(deleteLabel, color = DeleteRed, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -1154,13 +1204,21 @@ private fun SilverButton(text: String, arrow: Boolean = false, onClick: () -> Un
 @Composable
 private fun NewTaskSheet(
     onDismiss: () -> Unit,
-    onAdd: (String, String, String) -> Unit,
+    onAdd: (String, String, TaskSport) -> Unit,
     onBacklog: (() -> Unit)? = null,
-    activities: List<TaskActivity> = emptyList()
+    activities: List<TaskActivity> = emptyList(),
+    workoutTypes: List<WorkoutType> = emptyList(),
+    bodyKg: Double = 70.0
 ) {
     var title by remember { mutableStateOf("") }
     var detail by remember { mutableStateOf("") }
     var activity by remember { mutableStateOf("") }
+    var minutes by remember { mutableStateOf("") }
+    var calories by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf("") }
+    var sets by remember { mutableStateOf("") }
+    var customValues by remember { mutableStateOf(emptyList<String>()) }
+    var sportError by remember { mutableStateOf<String?>(null) }
     val colors = darkFields()
     val density = LocalDensity.current
     val keyboardOpen = WindowInsets.ime.getBottom(density) > 0
@@ -1209,7 +1267,31 @@ private fun NewTaskSheet(
                     colors = colors
                 )
                 Spacer(Modifier.height(12.dp))
-                ActivityPicker(activities, activity) { activity = it }
+                ActivityPicker(activities, activity) { picked ->
+                    activity = picked
+                    sportError = null
+                    customValues = emptyList()
+                }
+                TaskSportFields(
+                    activity = activity,
+                    workoutTypes = workoutTypes,
+                    bodyKg = bodyKg,
+                    minutes = minutes,
+                    calories = calories,
+                    amount = amount,
+                    sets = sets,
+                    customValues = customValues,
+                    colors = colors,
+                    onMinutes = { minutes = it; sportError = null },
+                    onCalories = { calories = it; sportError = null },
+                    onAmount = { amount = it; sportError = null },
+                    onSets = { sets = it; sportError = null },
+                    onCustom = { customValues = it; sportError = null }
+                )
+                if (sportError != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(sportError.orEmpty(), color = DeleteRed, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                }
             }
             Column(
                 Modifier
@@ -1221,7 +1303,12 @@ private fun NewTaskSheet(
                 PressButton("Добавить", sound = false, color = ButtonFace, lip = 4.dp, lipColor = Silver) {
                     val clean = title.trim()
                     if (clean.isEmpty()) return@PressButton
-                    onAdd(clean, detail.trim(), activity)
+                    val sport = readTaskSport(activity, workoutTypes, minutes, calories, amount, sets, customValues)
+                    if (!taskSportReady(sport, workoutTypes, bodyKg)) {
+                        sportError = "Заполни поля"
+                        return@PressButton
+                    }
+                    onAdd(clean, detail.trim(), sport)
                 }
                 if (onBacklog != null && !keyboardOpen) {
                     Spacer(Modifier.height(12.dp))
@@ -1901,6 +1988,86 @@ private fun AllTaskRow(
                 )
             }
         }
+    }
+}
+
+private fun readTaskSport(
+    activity: String,
+    workoutTypes: List<WorkoutType>,
+    minutes: String,
+    calories: String,
+    amount: String,
+    sets: String,
+    customValues: List<String>
+): TaskSport {
+    val labels = workoutTypes.firstOrNull { "custom:${it.id}" == activity }?.inputLabels().orEmpty()
+    val values = if (labels.isEmpty()) customValues else List(labels.size) { index -> customValues.getOrElse(index) { "" } }
+    return TaskSport(
+        activity = activity,
+        minutes = minutes.toIntOrNull() ?: 0,
+        kcal = calories.toIntOrNull() ?: 0,
+        amount = amount.toIntOrNull() ?: 0,
+        sets = sets.toIntOrNull() ?: 0,
+        fields = if (activity.startsWith("custom:")) encodeActivityFields(values) else ""
+    )
+}
+
+@Composable
+private fun TaskSportFields(
+    activity: String,
+    workoutTypes: List<WorkoutType>,
+    bodyKg: Double,
+    minutes: String,
+    calories: String,
+    amount: String,
+    sets: String,
+    customValues: List<String>,
+    colors: androidx.compose.material3.TextFieldColors,
+    onMinutes: (String) -> Unit,
+    onCalories: (String) -> Unit,
+    onAmount: (String) -> Unit,
+    onSets: (String) -> Unit,
+    onCustom: (List<String>) -> Unit
+) {
+    if (activity.isBlank()) return
+    val kind = WorkoutKind.entries.firstOrNull { it.key == activity }
+    val custom = workoutTypes.firstOrNull { "custom:${it.id}" == activity }
+    Spacer(Modifier.height(12.dp))
+    when (kind) {
+        WorkoutKind.Elliptical -> {
+            RoutineNumber("Минуты", minutes, colors, onMinutes)
+            Spacer(Modifier.height(12.dp))
+            RoutineNumber("Калории", calories, colors, onCalories)
+        }
+        WorkoutKind.Walk -> RoutineNumber("Минуты", minutes, colors, onMinutes)
+        WorkoutKind.Pushups, WorkoutKind.Pullups -> RoutineNumber("Сколько раз", amount, colors, onAmount)
+        WorkoutKind.Dumbbell -> {
+            RoutineNumber("Подходы", sets, colors, onSets)
+            Spacer(Modifier.height(12.dp))
+            RoutineNumber("Повторы", amount, colors, onAmount)
+        }
+        WorkoutKind.Reading -> RoutineNumber("Страницы", amount, colors, onAmount)
+        null -> {
+            val labels = custom?.inputLabels().orEmpty()
+            labels.forEachIndexed { index, label ->
+                if (index > 0) Spacer(Modifier.height(12.dp))
+                RoutineNumber(label, customValues.getOrElse(index) { "" }, colors) { typed ->
+                    onCustom(List(labels.size) { item -> if (item == index) typed else customValues.getOrElse(item) { "" } })
+                }
+            }
+        }
+    }
+    val preview = taskWorkout(readTaskSport(activity, workoutTypes, minutes, calories, amount, sets, customValues), workoutTypes, bodyKg)
+    if (preview != null && preview.kcal > 0 && kind != WorkoutKind.Elliptical) {
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "${preview.kcal} ккал",
+            modifier = Modifier.fillMaxWidth(),
+            color = Ink,
+            textAlign = TextAlign.Center,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
 

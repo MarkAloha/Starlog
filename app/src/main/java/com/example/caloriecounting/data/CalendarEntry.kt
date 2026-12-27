@@ -34,7 +34,13 @@ data class CalendarEntry(
     @ColumnInfo(defaultValue = "0") val state: Int = TaskLive,
     @ColumnInfo(defaultValue = "0") val origin: Int = TaskDay,
     @ColumnInfo(defaultValue = "0") val postponed: Long = 0,
-    @ColumnInfo(defaultValue = "''") val activity: String = ""
+    @ColumnInfo(defaultValue = "''") val activity: String = "",
+    @ColumnInfo(defaultValue = "0") val activityMinutes: Int = 0,
+    @ColumnInfo(defaultValue = "0") val activityKcal: Int = 0,
+    @ColumnInfo(defaultValue = "0") val activityAmount: Int = 0,
+    @ColumnInfo(defaultValue = "0") val activitySets: Int = 0,
+    @ColumnInfo(defaultValue = "''") val activityFields: String = "",
+    @ColumnInfo(defaultValue = "0") val workoutId: Long = 0
 )
 
 data class DayDraft(
@@ -77,8 +83,26 @@ interface CalendarDao {
     @Query("DELETE FROM calendar_entries")
     suspend fun deleteAll()
 
-    @Query("UPDATE calendar_entries SET text = :text, color = :color, notify = :notify, minute = :minute, block = :block, done = :done, detail = :detail, activity = :activity WHERE id = :id")
-    suspend fun update(id: Long, text: String, color: Int, notify: Boolean, minute: Int, block: Int, done: Boolean, detail: String, activity: String)
+    @Query("UPDATE calendar_entries SET text = :text, color = :color, notify = :notify, minute = :minute, block = :block, done = :done, detail = :detail, activity = :activity, activityMinutes = :activityMinutes, activityKcal = :activityKcal, activityAmount = :activityAmount, activitySets = :activitySets, activityFields = :activityFields WHERE id = :id")
+    suspend fun update(
+        id: Long,
+        text: String,
+        color: Int,
+        notify: Boolean,
+        minute: Int,
+        block: Int,
+        done: Boolean,
+        detail: String,
+        activity: String,
+        activityMinutes: Int,
+        activityKcal: Int,
+        activityAmount: Int,
+        activitySets: Int,
+        activityFields: String
+    )
+
+    @Query("UPDATE calendar_entries SET workoutId = :workoutId WHERE id = :id")
+    suspend fun setWorkout(id: Long, workoutId: Long)
 
     @Query("UPDATE calendar_entries SET done = :done, doneAt = :doneAt WHERE id = :id AND state = :live")
     suspend fun setDone(id: Long, done: Boolean, doneAt: Long, live: Int)
