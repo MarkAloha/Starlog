@@ -621,7 +621,8 @@ private fun SameRow(
     checkEnabled: Boolean = true,
     showArrow: Boolean = false,
     grayDone: Boolean = true,
-    activity: TaskActivity? = null
+    activity: TaskActivity? = null,
+    tapOpens: Boolean = false
 ) {
     val context = LocalContext.current
     if (!showArrow) {
@@ -629,6 +630,7 @@ private fun SameRow(
         val check by rememberUpdatedState(onCheck)
         val open by rememberUpdatedState(onOpen)
         val enabled by rememberUpdatedState(checkEnabled)
+        val opensOnTap by rememberUpdatedState(tapOpens)
         var held by remember { mutableStateOf(false) }
         val drop by animateDpAsState(if (held) BlockPress else 0.dp, tween(70), label = "task-press")
         Box(
@@ -649,7 +651,9 @@ private fun SameRow(
                             try {
                                 view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                                 val inside = tryAwaitRelease()
-                                if (inside && !opened && enabled) {
+                                if (inside && !opened && opensOnTap) {
+                                    open()
+                                } else if (inside && !opened && enabled) {
                                     TaskBuzz.play(context)
                                     check()
                                 }
@@ -1702,7 +1706,8 @@ private fun PlanTasksSheet(
                             task.done,
                             { onToggle(task.id, !task.done) },
                             { onOpen(task) },
-                            activity = taskActivity(task.activity, workoutTypes)
+                            activity = taskActivity(task.activity, workoutTypes),
+                            tapOpens = true
                         )
                     }
                 }
