@@ -47,7 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -993,10 +993,15 @@ private fun TaskEditorSheet(
                 .background(Black)
                 .imePadding()
         ) {
-            Column(
+            Box(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .clip(RectangleShape)
+            ) {
+            Column(
+                Modifier
+                    .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
             ) {
@@ -1050,9 +1055,11 @@ private fun TaskEditorSheet(
                 }
                 Spacer(Modifier.height(16.dp))
             }
+            }
             Column(
                 Modifier
                     .fillMaxWidth()
+                    .background(Black)
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 12.dp)
             ) {
@@ -1155,11 +1162,15 @@ private fun NewTaskSheet(
                 .background(Black)
                 .imePadding()
         ) {
-            Column(
+            Box(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .clipToBounds()
+                    .clip(RectangleShape)
+            ) {
+            Column(
+                Modifier
+                    .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
             ) {
@@ -1192,6 +1203,7 @@ private fun NewTaskSheet(
                 )
                 Spacer(Modifier.height(12.dp))
                 ActivityPicker(activities, activity) { activity = it }
+            }
             }
             Column(
                 Modifier
