@@ -3,6 +3,7 @@ package com.example.caloriecounting.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
@@ -76,6 +77,14 @@ import kotlin.math.roundToInt
 
 enum class ChartTopic { Food, Sport, Weight, Day }
 
+internal fun chartTopicAfterSwipe(topic: ChartTopic, dragPx: Float, thresholdPx: Float): ChartTopic {
+    if (kotlin.math.abs(dragPx) < thresholdPx) return topic
+    val topics = ChartTopic.entries
+    val index = topics.indexOf(topic)
+    val next = if (dragPx < 0f) index + 1 else index - 1
+    return topics.getOrNull(next) ?: topic
+}
+
 @Composable
 fun ChartScreen(
     days: List<DayTotal>,
@@ -130,10 +139,29 @@ fun ChartScreen(
         onSelectDay(date)
         detailDay = date
     }
+    val currentTopic = rememberUpdatedState(topic)
+    val changeTopic = rememberUpdatedState(onTopic)
 
     Column(
         modifier = modifier
             .fillMaxSize()
+            .pointerInput(Unit) {
+                val threshold = 56.dp.toPx()
+                var total = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { total = 0f },
+                    onDragCancel = { total = 0f },
+                    onDragEnd = {
+                        val next = chartTopicAfterSwipe(currentTopic.value, total, threshold)
+                        if (next != currentTopic.value) changeTopic.value(next)
+                        total = 0f
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        total += dragAmount
+                    }
+                )
+            }
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
     ) {
