@@ -50,7 +50,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -59,7 +58,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import com.example.caloriecounting.data.CalendarEntry
 import com.example.caloriecounting.data.EveningHour
 import com.example.caloriecounting.data.MorningPlan
@@ -991,23 +989,22 @@ private fun TaskEditorSheet(
     var describe by remember(task.id) { mutableStateOf(task.detail.isNotBlank()) }
     var activity by remember(task.id) { mutableStateOf(task.activity) }
     val colors = darkFields()
-    val density = LocalDensity.current
-    var footerHeight by remember { mutableStateOf(0.dp) }
     FullScreenAddSheet(onDismiss = onDismiss, color = Black, instant = true) {
-        Box(
+        Column(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .background(Black)
                 .imePadding()
-                .clip(RectangleShape)
         ) {
             Column(
                 Modifier
-                    .fillMaxSize()
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clip(RectangleShape)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = footerHeight + 8.dp)
+                    .padding(bottom = 8.dp)
             ) {
                 Text(
                     "Задание",
@@ -1061,11 +1058,8 @@ private fun TaskEditorSheet(
             }
             Column(
                 Modifier
-                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .zIndex(1f)
                     .background(Black)
-                    .onSizeChanged { footerHeight = with(density) { it.height.toDp() } }
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 12.dp)
             ) {
@@ -1161,22 +1155,22 @@ private fun NewTaskSheet(
     val colors = darkFields()
     val density = LocalDensity.current
     val keyboardOpen = WindowInsets.ime.getBottom(density) > 0
-    var footerHeight by remember { mutableStateOf(0.dp) }
     FullScreenAddSheet(onDismiss = onDismiss, color = Black) {
-        Box(
+        Column(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .background(Black)
                 .imePadding()
-                .clip(RectangleShape)
         ) {
             Column(
                 Modifier
-                    .fillMaxSize()
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clip(RectangleShape)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = footerHeight + 8.dp)
+                    .padding(bottom = 8.dp)
             ) {
                 Text(
                     "Новое задание",
@@ -1210,11 +1204,8 @@ private fun NewTaskSheet(
             }
             Column(
                 Modifier
-                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .zIndex(1f)
                     .background(Black)
-                    .onSizeChanged { footerHeight = with(density) { it.height.toDp() } }
                     .padding(horizontal = 20.dp)
                     .padding(bottom = if (keyboardOpen) 28.dp else 12.dp)
             ) {
