@@ -1,8 +1,10 @@
 package com.example.caloriecounting.ui
 
 import androidx.compose.ui.graphics.Color
+import com.example.caloriecounting.data.CalendarEntry
 import com.example.caloriecounting.data.RitualItem
 import com.example.caloriecounting.data.WorkoutType
+import com.example.caloriecounting.data.inputLabels
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import org.json.JSONArray
@@ -91,6 +93,76 @@ fun taskActivity(key: String, types: List<WorkoutType>): TaskActivity? {
     if (key.isBlank()) return null
     return taskActivities(types).firstOrNull { it.key == key }
 }
+
+data class TaskSport(
+    val activity: String = "",
+    val minutes: Int = 0,
+    val kcal: Int = 0,
+    val amount: Int = 0,
+    val sets: Int = 0,
+    val fields: String = ""
+)
+
+data class BuiltTaskWorkout(
+    val kind: String,
+    val minutes: Int,
+    val kcal: Int,
+    val amount: Int,
+    val sets: Int,
+    val details: String
+)
+
+fun CalendarEntry.sport(): TaskSport = TaskSport(
+    activity = activity,
+    minutes = activityMinutes,
+    kcal = activityKcal,
+    amount = activityAmount,
+    sets = activitySets,
+    fields = activityFields
+)
+
+fun encodeActivityFields(values: List<String>): String = values.joinToString("\n") { it.trim() }
+
+fun decodeActivityFields(raw: String): List<String> {
+    if (raw.isBlank()) return emptyList()
+    return raw.split('\n').map { it.trim() }
+}
+
+fun taskWorkout(sport: TaskSport, types: List<WorkoutType>, bodyKg: Double): BuiltTaskWorkout? {
+    val key = sport.activity.trim()
+    if (key.isBlank()) return null
+    val built = WorkoutKind.entries.firstOrNull { it.key == key }
+    if (built != null) {
+        val measured = measureWorkout(built, sport.minutes, sport.kcal, sport.amount, sport.sets, bodyKg) ?: return null
+        return BuiltTaskWorkout(
+            kind = built.key,
+            minutes = measured.minutes,
+            kcal = measured.kcal,
+            amount = measured.amount,
+            sets = measured.sets,
+            details = ""
+        )
+    }
+    if (!key.startsWith("custom:")) return null
+    val typeId = key.removePrefix("custom:").toLongOrNull() ?: return null
+    val type = types.firstOrNull { it.id == typeId } ?: return null
+    val labels = type.inputLabels()
+    val values = decodeActivityFields(sport.fields)
+    if (labels.isEmpty() || values.size != labels.size) return null
+    if (values.any { it.toIntOrNull()?.let { value -> value > 0 } != true }) return null
+    val fields = labels.mapIndexed { index, label -> CustomField(label, values[index]) }
+    return BuiltTaskWorkout(
+        kind = key,
+        minutes = fields.sessionMinutes(),
+        kcal = fields.sessionKcal(),
+        amount = 0,
+        sets = 0,
+        details = workoutSession(type.name, fields)
+    )
+}
+
+fun taskSportReady(sport: TaskSport, types: List<WorkoutType>, bodyKg: Double): Boolean =
+    sport.activity.isBlank() || taskWorkout(sport, types, bodyKg) != null
 
 fun Workout.detail(): String {
     if (isCustom()) {

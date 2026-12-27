@@ -15,7 +15,7 @@ interface WorkoutDao {
     suspend fun all(): List<Workout>
 
     @Insert
-    suspend fun insert(workout: Workout)
+    suspend fun insert(workout: Workout): Long
 
     @Insert
     suspend fun insertAll(workouts: List<Workout>)

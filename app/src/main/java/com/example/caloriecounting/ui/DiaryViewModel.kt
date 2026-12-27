@@ -176,8 +176,23 @@ class DiaryViewModel(
                 val minute = draft.minute.coerceIn(0, 1439)
                 val block = if (draft.block == TaskSleep) TaskSleep else TaskDay
                 val id = if (draft.id > 0L && existing.any { it.id == draft.id }) {
-                    val kept = existing.first { it.id == draft.id }.activity
-                    calendarDao.update(draft.id, draft.text, draft.color, draft.notify, minute, block, draft.done, draft.detail, kept)
+                    val kept = existing.first { it.id == draft.id }
+                    calendarDao.update(
+                        draft.id,
+                        draft.text,
+                        draft.color,
+                        draft.notify,
+                        minute,
+                        block,
+                        draft.done,
+                        draft.detail,
+                        kept.activity,
+                        kept.activityMinutes,
+                        kept.activityKcal,
+                        kept.activityAmount,
+                        kept.activitySets,
+                        kept.activityFields
+                    )
                     draft.id
                 } else {
                     calendarDao.insert(
@@ -213,11 +228,12 @@ class DiaryViewModel(
         }
     }
 
-    fun addTask(day: LocalDate, block: Int, text: String, detail: String = "", activity: String = "") {
+    fun addTask(day: LocalDate, block: Int, text: String, detail: String = "", sport: TaskSport = TaskSport()) {
         val clean = text.trim().take(400)
         if (clean.isEmpty()) return
         val slot = if (block == TaskSleep) TaskSleep else TaskDay
         viewModelScope.launch(Dispatchers.IO) {
+            if (!taskSportReady(sport, workoutTypesDao.all(), bodyKg())) return@launch
             calendarDao.insert(
                 CalendarEntry(
                     day = day.toEpochDay(),
@@ -227,7 +243,12 @@ class DiaryViewModel(
                     block = slot,
                     origin = slot,
                     detail = detail.trim().take(400),
-                    activity = activity.trim().take(80)
+                    activity = sport.activity.trim().take(80),
+                    activityMinutes = sport.minutes.coerceAtLeast(0),
+                    activityKcal = sport.kcal.coerceAtLeast(0),
+                    activityAmount = sport.amount.coerceAtLeast(0),
+                    activitySets = sport.sets.coerceAtLeast(0),
+                    activityFields = sport.fields.trim().take(400)
                 )
             )
             remindTomorrowFirstStage()
@@ -274,6 +295,12 @@ class DiaryViewModel(
     fun toggleTask(id: Long, done: Boolean) {
         if (id <= 0L) return
         viewModelScope.launch(Dispatchers.IO) {
+            val task = calendarDao.byId(id) ?: return@launch
+            if (done) {
+                if (!recordTaskWorkout(task)) return@launch
+            } else {
+                clearTaskWorkout(task)
+            }
             calendarDao.setDone(id, done, if (done) System.currentTimeMillis() else 0L, TaskLive)
             DayWidget.refresh(appContext)
         }
@@ -284,6 +311,7 @@ class DiaryViewModel(
         val slot = if (block == TaskSleep) TaskSleep else TaskDay
         viewModelScope.launch(Dispatchers.IO) {
             val current = calendarDao.byId(id) ?: return@launch
+            clearTaskWorkout(current)
             val target = day.toEpochDay()
             val postponed = if (current.day != target) current.day else current.postponed
             calendarDao.place(id, target, slot, postponed)
@@ -531,12 +559,16 @@ class DiaryViewModel(
         }
     }
 
-    fun updateTask(task: CalendarEntry, text: String, detail: String, activity: String = task.activity) {
+    fun updateTask(task: CalendarEntry, text: String, detail: String, sport: TaskSport = task.sport()) {
         val clean = text.trim().take(400)
         if (task.id <= 0L || clean.isEmpty()) return
         val notes = detail.trim().take(400)
-        val mark = activity.trim().take(80)
+        val mark = sport.activity.trim().take(80)
         viewModelScope.launch(Dispatchers.IO) {
+            val types = workoutTypesDao.all()
+            val kg = bodyKg()
+            if (!taskSportReady(sport.copy(activity = mark), types, kg)) return@launch
+            val current = calendarDao.byId(task.id) ?: return@launch
             calendarDao.update(
                 task.id,
                 clean,
@@ -544,15 +576,30 @@ class DiaryViewModel(
                 task.notify,
                 task.minute,
                 task.block,
-                task.done,
+                current.done,
                 notes,
-                mark
+                mark,
+                sport.minutes.coerceAtLeast(0),
+                sport.kcal.coerceAtLeast(0),
+                sport.amount.coerceAtLeast(0),
+                sport.sets.coerceAtLeast(0),
+                sport.fields.trim().take(400)
             )
+            val saved = current.copy(
+                text = clean,
+                detail = notes,
+                activity = mark,
+                activityMinutes = sport.minutes.coerceAtLeast(0),
+                activityKcal = sport.kcal.coerceAtLeast(0),
+                activityAmount = sport.amount.coerceAtLeast(0),
+                activitySets = sport.sets.coerceAtLeast(0),
+                activityFields = sport.fields.trim().take(400)
+            )
+            if (current.done) {
+                if (mark.isBlank()) clearTaskWorkout(saved) else recordTaskWorkout(saved)
+            }
             if (task.notify) {
-                CalendarReminders.schedule(
-                    appContext,
-                    task.copy(text = clean, detail = notes, activity = mark)
-                )
+                CalendarReminders.schedule(appContext, saved)
             }
             DayWidget.refresh(appContext)
         }
@@ -561,6 +608,8 @@ class DiaryViewModel(
     fun deleteTask(id: Long) {
         if (id <= 0L) return
         viewModelScope.launch(Dispatchers.IO) {
+            calendarDao.byId(id)?.let { clearTaskWorkout(it) }
+            calendarDao.setDone(id, false, 0L, TaskLive)
             calendarDao.moveBlock(id, TaskBacklog, false)
             CalendarReminders.cancel(appContext, id)
             DayWidget.refresh(appContext)
@@ -570,10 +619,44 @@ class DiaryViewModel(
     fun removeTask(id: Long) {
         if (id <= 0L) return
         viewModelScope.launch(Dispatchers.IO) {
+            calendarDao.byId(id)?.let { clearTaskWorkout(it) }
             calendarDao.deleteById(id)
             CalendarReminders.cancel(appContext, id)
             DayWidget.refresh(appContext)
         }
+    }
+
+    private suspend fun bodyKg(): Double {
+        val tenths = weighInsDao.latest()?.tenths ?: startWeightState.value
+        return tenths / 10.0
+    }
+
+    private suspend fun recordTaskWorkout(task: CalendarEntry): Boolean {
+        val built = taskWorkout(task.sport(), workoutTypesDao.all(), bodyKg())
+        if (task.activity.isBlank()) return true
+        if (built == null) return false
+        val day = LocalDate.ofEpochDay(task.day)
+        val moment = if (day == LocalDate.now()) LocalDateTime.now() else day.atTime(12, 0)
+        val doneAt = moment.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        if (task.workoutId > 0L) workoutsDao.deleteById(task.workoutId)
+        val workoutId = workoutsDao.insert(
+            Workout(
+                kind = built.kind,
+                minutes = built.minutes,
+                kcal = built.kcal,
+                amount = built.amount,
+                sets = built.sets,
+                doneAt = doneAt,
+                details = built.details
+            )
+        )
+        calendarDao.setWorkout(task.id, workoutId)
+        return true
+    }
+
+    private suspend fun clearTaskWorkout(task: CalendarEntry) {
+        if (task.workoutId > 0L) workoutsDao.deleteById(task.workoutId)
+        if (task.workoutId != 0L) calendarDao.setWorkout(task.id, 0L)
     }
 
     private fun rememberRoutineTime(day: Long, done: Boolean) {
@@ -1004,7 +1087,7 @@ class DiaryViewModel(
                     calendarDao.notifying().forEach { CalendarReminders.cancel(appContext, it.id) }
                     calendarDao.deleteAll()
                     items.forEach { entry ->
-                        val id = calendarDao.insert(entry.copy(id = 0))
+                        val id = calendarDao.insert(entry.copy(id = 0, workoutId = 0))
                         val stored = entry.copy(id = id)
                         if (stored.notify) CalendarReminders.schedule(appContext, stored)
                     }

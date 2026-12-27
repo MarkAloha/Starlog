@@ -113,6 +113,11 @@ object DiaryBackupCodec {
                     .put("comment", item.comment)
                     .put("postponed", item.postponed)
                     .put("activity", item.activity)
+                    .put("activityMinutes", item.activityMinutes)
+                    .put("activityKcal", item.activityKcal)
+                    .put("activityAmount", item.activityAmount)
+                    .put("activitySets", item.activitySets)
+                    .put("activityFields", item.activityFields)
             )
         }
         val months = JSONArray()
@@ -369,7 +374,12 @@ object DiaryBackupCodec {
                     detail = item.optString("detail").trim().take(400),
                     comment = item.optString("comment").trim().take(400),
                     postponed = item.optLong("postponed", 0L).coerceAtLeast(0L),
-                    activity = item.optString("activity").trim().take(80)
+                    activity = item.optString("activity").trim().take(80),
+                    activityMinutes = item.optInt("activityMinutes", 0).coerceAtLeast(0),
+                    activityKcal = item.optInt("activityKcal", 0).coerceAtLeast(0),
+                    activityAmount = item.optInt("activityAmount", 0).coerceAtLeast(0),
+                    activitySets = item.optInt("activitySets", 0).coerceAtLeast(0),
+                    activityFields = item.optString("activityFields").trim().take(400)
                 )
             )
         }

@@ -32,6 +32,9 @@ interface WorkoutTypeDao {
     @Query("SELECT * FROM workout_types ORDER BY id")
     fun observeAll(): Flow<List<WorkoutType>>
 
+    @Query("SELECT * FROM workout_types ORDER BY id")
+    suspend fun all(): List<WorkoutType>
+
     @Insert
     suspend fun insert(type: WorkoutType): Long
 
