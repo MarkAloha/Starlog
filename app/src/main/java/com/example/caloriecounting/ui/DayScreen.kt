@@ -92,6 +92,7 @@ private val Ink = Color(0xFFF4F4F4)
 private val Muted = Color(0xFFA0A0A0)
 private val DeleteRed = Color(0xFFFF3B30)
 private val DoneGreen = Color(0xFF61FF05)
+private val RoutineBlue = Color(0xFF3D8BFF)
 private val Silver = Color(0xFFC8CCD0)
 private val ArrowGray = Color(0xFF6A6A6A)
 private val LipHeight = 22.dp
@@ -1230,7 +1231,7 @@ private fun PlusButton(onClick: () -> Unit) {
             },
         contentAlignment = Alignment.Center
     ) {
-        Text("+", color = Ink, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+        Text("+", color = RoutineBlue, fontSize = 32.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -1277,7 +1278,7 @@ private fun RoutineSheet(
                 val picked = item.workout.isNotBlank()
                 ShadowButton(
                     text = item.text.ifBlank { "Без названия" },
-                    wall = if (picked) DoneGreen else Silver,
+                    wall = if (picked) RoutineBlue else Silver,
                     gap = 8.dp
                 ) { editing = index }
             }
@@ -1476,7 +1477,7 @@ private fun RoutineWorkoutPicker(
                 WorkoutKind.entries.forEach { entry ->
                     ShadowButton(
                         text = entry.title,
-                        wall = if (entry == kind) DoneGreen else Silver
+                        wall = if (entry == kind) RoutineBlue else Silver
                     ) {
                         kind = entry
                         error = null
