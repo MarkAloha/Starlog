@@ -143,6 +143,7 @@ fun WeightScreen(
             windowStart = windowStart,
             windowEnd = end,
             windowDays = windowDays,
+            fullPeriod = fullPeriod,
             onDragDays = { days ->
                 if (fullPeriod) return@WeightAreaChart
                 val first = firstDate ?: return@WeightAreaChart
@@ -392,6 +393,7 @@ private fun WeightAreaChart(
     windowStart: LocalDate,
     windowEnd: LocalDate,
     windowDays: Int,
+    fullPeriod: Boolean,
     onDragDays: (Int) -> Unit
 ) {
     val ink = MaterialTheme.colorScheme.onBackground
@@ -452,7 +454,7 @@ private fun WeightAreaChart(
             .padding(start = WeightAxisWidth)
             .fillMaxSize()
             .onSizeChanged { chartSize = it }
-            .pointerInput(inWindow, windowStart, windowEnd, low, high, windowDays) {
+            .pointerInput(inWindow, windowStart, windowEnd, low, high, windowDays, fullPeriod) {
                 val hit = 22.dp.toPx()
                 val inset = WeightPointInset.toPx()
                 val startDay = windowStart.toEpochDay()
@@ -475,7 +477,7 @@ private fun WeightAreaChart(
                             if (kotlin.math.abs(shiftX) >= kotlin.math.abs(shiftY)) dragged = true
                             else scrolled = true
                         }
-                        if (dragged) {
+                        if (dragged && !fullPeriod) {
                             change.consume()
                             carry -= dx
                             val dayWidth = (size.width - inset * 2f) / (windowDays - 1).coerceAtLeast(1).toFloat()

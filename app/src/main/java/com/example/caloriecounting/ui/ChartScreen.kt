@@ -3,8 +3,9 @@ package com.example.caloriecounting.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,11 +31,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,12 +80,9 @@ import kotlin.math.roundToInt
 
 enum class ChartTopic { Food, Sport, Weight, Day }
 
-internal fun chartTopicAfterSwipe(topic: ChartTopic, dragPx: Float, thresholdPx: Float): ChartTopic {
-    if (kotlin.math.abs(dragPx) < thresholdPx) return topic
+internal fun chartTopicAt(page: Int): ChartTopic {
     val topics = ChartTopic.entries
-    val index = topics.indexOf(topic)
-    val next = if (dragPx < 0f) index + 1 else index - 1
-    return topics.getOrNull(next) ?: topic
+    return topics[page.coerceIn(0, topics.lastIndex)]
 }
 
 @Composable
@@ -129,44 +129,136 @@ fun ChartScreen(
         average ?: 0
     ).coerceAtLeast(1)
     val sportPeriod = sportDays.filter { it.date != today }
-    val span = if (topic == ChartTopic.Food) {
-        chartSpan(period.ifEmpty { days })
-    } else {
-        val sportCounted = sportPeriod.ifEmpty { sportDays }.map { DayTotal(it.date, it.kcal) }
-        chartSpan(sportCounted)
-    }
+    val foodSpan = chartSpan(period.ifEmpty { days })
+    val sportSpan = chartSpan(sportPeriod.ifEmpty { sportDays }.map { DayTotal(it.date, it.kcal) })
     val openDay = { date: LocalDate ->
         onSelectDay(date)
         detailDay = date
     }
+    val topics = ChartTopic.entries
     val currentTopic = rememberUpdatedState(topic)
     val changeTopic = rememberUpdatedState(onTopic)
+    val pagerState = rememberPagerState(
+        initialPage = topics.indexOf(topic).coerceAtLeast(0),
+        pageCount = { topics.size }
+    )
+    LaunchedEffect(topic) {
+        val index = topics.indexOf(topic)
+        if (index >= 0 && pagerState.settledPage != index) {
+            pagerState.animateScrollToPage(index)
+        }
+    }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            val next = chartTopicAt(page)
+            if (next != currentTopic.value) changeTopic.value(next)
+        }
+    }
 
+    Column(modifier = modifier.fillMaxSize()) {
+        Spacer(Modifier.height(12.dp))
+        Box(Modifier.padding(horizontal = 20.dp)) {
+            TopicSwitch(topic = chartTopicAt(pagerState.currentPage), onTopic = onTopic)
+        }
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            beyondViewportPageCount = 1,
+            verticalAlignment = Alignment.Top
+        ) { page ->
+            ChartTopicPage(
+                topic = chartTopicAt(page),
+                days = days,
+                sportDays = sportDays,
+                rangeLabel = rangeLabel,
+                selectedDay = selectedDay,
+                selectedDate = selected?.date,
+                onPickRange = onPickRange,
+                onOpenSettings = onOpenSettings,
+                starred = starred,
+                weighIns = weighIns,
+                calendar = calendar,
+                routineDoneAt = routineDoneAt,
+                dayDates = dayDates,
+                startWeight = startWeight,
+                goalWeight = goalWeight,
+                onLogWeight = onLogWeight,
+                onDeleteWeight = onDeleteWeight,
+                onWeightAnchors = onWeightAnchors,
+                withSport = withSport,
+                onWithSport = { withSport = it },
+                foodSpan = foodSpan,
+                sportSpan = sportSpan,
+                sportByDate = sportByDate,
+                maxScale = maxScale,
+                safeGoal = safeGoal,
+                average = average,
+                sportAverage = sportAverage,
+                skipped = skipped,
+                periodDays = period.size,
+                onSelectDay = openDay
+            )
+        }
+    }
+    val opened = detailDay
+    if (opened != null && topic == ChartTopic.Day) {
+        DayTasksDialog(
+            date = opened,
+            calendar = calendar,
+            routineAt = routineDoneAt[opened.toEpochDay()],
+            workoutTypes = workoutTypes,
+            onDismiss = { detailDay = null }
+        )
+    } else if (opened != null) {
+        DayDetailDialog(
+            date = opened,
+            topic = topic,
+            entries = entries.filter { it.eatenOn() == opened }.sortedBy { it.eatenAt },
+            workouts = workouts.filter { it.doneOn() == opened }.sortedBy { it.doneAt },
+            onDismiss = { detailDay = null }
+        )
+    }
+}
+
+@Composable
+private fun ChartTopicPage(
+    topic: ChartTopic,
+    days: List<DayTotal>,
+    sportDays: List<SportDay>,
+    rangeLabel: String,
+    selectedDay: LocalDate,
+    selectedDate: LocalDate?,
+    onPickRange: () -> Unit,
+    onOpenSettings: () -> Unit,
+    starred: Set<LocalDate>,
+    weighIns: List<WeighIn>,
+    calendar: List<CalendarEntry>,
+    routineDoneAt: Map<Long, Long>,
+    dayDates: List<LocalDate>,
+    startWeight: Int,
+    goalWeight: Int,
+    onLogWeight: (LocalDate, Int) -> Unit,
+    onDeleteWeight: (Long) -> Unit,
+    onWeightAnchors: (Int, Int) -> Unit,
+    withSport: Boolean,
+    onWithSport: (Boolean) -> Unit,
+    foodSpan: String,
+    sportSpan: String,
+    sportByDate: Map<LocalDate, Int>,
+    maxScale: Int,
+    safeGoal: Int,
+    average: Int?,
+    sportAverage: Int?,
+    skipped: Int,
+    periodDays: Int,
+    onSelectDay: (LocalDate) -> Unit
+) {
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
-                val threshold = 56.dp.toPx()
-                var total = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { total = 0f },
-                    onDragCancel = { total = 0f },
-                    onDragEnd = {
-                        val next = chartTopicAfterSwipe(currentTopic.value, total, threshold)
-                        if (next != currentTopic.value) changeTopic.value(next)
-                        total = 0f
-                    },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        total += dragAmount
-                    }
-                )
-            }
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
     ) {
-        Spacer(Modifier.height(12.dp))
-        TopicSwitch(topic = topic, onTopic = onTopic)
         Spacer(Modifier.height(12.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -231,8 +323,8 @@ fun ChartScreen(
                 days = sportDays,
                 selectedDay = selectedDay,
                 starred = starred,
-                span = span,
-                onSelectDay = openDay
+                span = sportSpan,
+                onSelectDay = onSelectDay
             )
             Spacer(Modifier.height(16.dp))
             return@Column
@@ -244,7 +336,7 @@ fun ChartScreen(
                 routineDoneAt = routineDoneAt,
                 selectedDay = selectedDay,
                 starred = starred,
-                onSelectDay = openDay
+                onSelectDay = onSelectDay
             )
             Spacer(Modifier.height(16.dp))
             return@Column
@@ -256,7 +348,7 @@ fun ChartScreen(
         ) {
             Checkbox(
                 checked = withSport,
-                onCheckedChange = { withSport = it }
+                onCheckedChange = onWithSport
             )
             Text(
                 text = "со спортом",
@@ -266,7 +358,7 @@ fun ChartScreen(
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            text = span,
+            text = foodSpan,
             modifier = Modifier.fillMaxWidth(),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -276,13 +368,13 @@ fun ChartScreen(
         Bars(
             days = days,
             sportByDate = if (withSport) sportByDate else emptyMap(),
-            selectedDay = selected?.date,
+            selectedDay = selectedDate,
             maxScale = maxScale,
             goal = safeGoal,
             average = average,
             sportAverage = if (withSport) sportAverage else null,
             starred = starred,
-            onSelectDay = openDay
+            onSelectDay = onSelectDay
         )
         Spacer(Modifier.height(16.dp))
         ChartLegend(
@@ -290,27 +382,9 @@ fun ChartScreen(
             average = average,
             sportAverage = if (withSport) sportAverage else null,
             skipped = skipped,
-            totalDays = period.size
+            totalDays = periodDays
         )
         Spacer(Modifier.height(16.dp))
-    }
-    val opened = detailDay
-    if (opened != null && topic == ChartTopic.Day) {
-        DayTasksDialog(
-            date = opened,
-            calendar = calendar,
-            routineAt = routineDoneAt[opened.toEpochDay()],
-            workoutTypes = workoutTypes,
-            onDismiss = { detailDay = null }
-        )
-    } else if (opened != null) {
-        DayDetailDialog(
-            date = opened,
-            topic = topic,
-            entries = entries.filter { it.eatenOn() == opened }.sortedBy { it.eatenAt },
-            workouts = workouts.filter { it.doneOn() == opened }.sortedBy { it.doneAt },
-            onDismiss = { detailDay = null }
-        )
     }
 }
 
