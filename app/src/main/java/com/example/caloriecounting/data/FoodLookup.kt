@@ -27,7 +27,7 @@ data class BarcodeLookup(
 )
 
 object FoodLookup {
-    private const val AGENT = "caloriecounting/2.10.0 (android; personal)"
+    private const val AGENT = "caloriecounting/2.9.2 (android; personal)"
 
     suspend fun byBarcode(code: String, apiKey: String = ""): BarcodeLookup = withContext(Dispatchers.IO) {
         val clean = code.filter(Char::isDigit)
