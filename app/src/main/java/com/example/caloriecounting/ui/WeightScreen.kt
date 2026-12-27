@@ -130,6 +130,47 @@ fun WeightScreen(
             }
         }
         Spacer(Modifier.height(20.dp))
+        val windowStart = if (fullPeriod) {
+            firstDate ?: today
+        } else {
+            end.minusDays(WeightWindowDays - 1)
+        }
+        val windowDays = ChronoUnit.DAYS.between(windowStart, end).toInt().coerceAtLeast(1) + 1
+        WeightAreaChart(
+            points = sorted,
+            startTenths = startTenths,
+            goalTenths = goalTenths,
+            windowStart = windowStart,
+            windowEnd = end,
+            windowDays = windowDays,
+            onDragDays = { days ->
+                if (fullPeriod) return@WeightAreaChart
+                val first = firstDate ?: return@WeightAreaChart
+                val next = end.plusDays(days.toLong())
+                focus = when {
+                    next.isAfter(today) -> today
+                    next.isBefore(first) -> first
+                    else -> next
+                }
+            }
+        )
+        Spacer(Modifier.height(8.dp))
+        WeightAxis(
+            windowStart,
+            end,
+            Modifier.padding(start = WeightAxisWidth + WeightPointInset, end = WeightPointInset)
+        )
+        if (sorted.isNotEmpty() && !fullPeriod) {
+            Text(
+                text = "Тяни график вправо — предыдущие дни.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (startTenths > goalTenths) {
+            WeightTrends(sorted)
+        }
+        Spacer(Modifier.height(20.dp))
         if (editing == WeightFieldEdit.Current) {
             OutlinedTextField(
                 value = draft,
@@ -247,47 +288,6 @@ fun WeightScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-        }
-        Spacer(Modifier.height(16.dp))
-        val windowStart = if (fullPeriod) {
-            firstDate ?: today
-        } else {
-            end.minusDays(WeightWindowDays - 1)
-        }
-        val windowDays = ChronoUnit.DAYS.between(windowStart, end).toInt().coerceAtLeast(1) + 1
-        WeightAreaChart(
-            points = sorted,
-            startTenths = startTenths,
-            goalTenths = goalTenths,
-            windowStart = windowStart,
-            windowEnd = end,
-            windowDays = windowDays,
-            onDragDays = { days ->
-                if (fullPeriod) return@WeightAreaChart
-                val first = firstDate ?: return@WeightAreaChart
-                val next = end.plusDays(days.toLong())
-                focus = when {
-                    next.isAfter(today) -> today
-                    next.isBefore(first) -> first
-                    else -> next
-                }
-            }
-        )
-        Spacer(Modifier.height(8.dp))
-        WeightAxis(
-            windowStart,
-            end,
-            Modifier.padding(start = WeightAxisWidth + WeightPointInset, end = WeightPointInset)
-        )
-        if (sorted.isNotEmpty() && !fullPeriod) {
-            Text(
-                text = "Тяни график вправо — предыдущие дни.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (startTenths > goalTenths) {
-            WeightTrends(sorted)
         }
         Spacer(Modifier.height(20.dp))
         sorted.groupBy { it.weighedOn().year }.entries.reversed().forEach { (year, items) ->
