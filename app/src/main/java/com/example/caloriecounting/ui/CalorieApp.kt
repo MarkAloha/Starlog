@@ -19,7 +19,6 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -112,7 +111,7 @@ import com.example.caloriecounting.data.portionKcal
 import com.example.caloriecounting.data.recordsLabel
 import com.example.caloriecounting.data.WorkoutType
 import com.example.caloriecounting.ui.theme.CalorieCountingTheme
-import com.example.caloriecounting.ui.theme.themeIsDark
+import com.example.caloriecounting.ui.theme.ThemeDark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
@@ -150,7 +149,6 @@ fun CalorieApp(openChart: Boolean = false) {
     val ageYears by viewModel.ageYears.collectAsState()
     val foodBaseKey by viewModel.foodBaseKey.collectAsState()
     val geminiKey by viewModel.geminiKey.collectAsState()
-    val themeMode by viewModel.themeMode.collectAsState()
     val starRules by viewModel.starRules.collectAsState()
     val calendarEntries by viewModel.calendarEntries.collectAsState(emptyList())
     val monthNotes by viewModel.monthNotes.collectAsState(emptyList())
@@ -161,7 +159,7 @@ fun CalorieApp(openChart: Boolean = false) {
     val redStars by viewModel.redStars.collectAsState()
     val colorfulDay by viewModel.colorful.collectAsState()
     val barcodes by viewModel.barcodes.collectAsState(emptyList())
-    CalorieCountingTheme(darkTheme = themeIsDark(themeMode, isSystemInDarkTheme())) {
+    CalorieCountingTheme {
     CalorieScaffold(
         entries = entries,
         favorites = favorites,
@@ -175,8 +173,6 @@ fun CalorieApp(openChart: Boolean = false) {
         ageYears = ageYears,
         foodBaseKey = foodBaseKey,
         geminiKey = geminiKey,
-        themeMode = themeMode,
-        onTheme = viewModel::setTheme,
         starRules = starRules,
         onSaveStar = viewModel::setStarRules,
         goal = goal,
@@ -252,8 +248,6 @@ private fun CalorieScaffold(
     ageYears: Int = 30,
     foodBaseKey: String = "",
     geminiKey: String = "",
-    themeMode: String = "system",
-    onTheme: (String) -> Unit = {},
     starRules: StarRules = StarRules(),
     onSaveStar: (Int, Int, Int) -> Unit = { _, _, _ -> },
     goal: Int,
@@ -408,7 +402,7 @@ private fun CalorieScaffold(
         ageYears = ageYears,
         startWeight = startWeight,
         goalWeight = goalWeight,
-        theme = themeMode,
+        theme = ThemeDark,
         ritual = morning.items.map { it.text },
         morningMinute = morning.morningMinute,
         timerMinutes = morning.timerMinutes
@@ -552,8 +546,6 @@ private fun CalorieScaffold(
                 goalWeight = goalWeight,
                 foodBaseKey = foodBaseKey,
                 geminiKey = geminiKey,
-                themeMode = themeMode,
-                onTheme = onTheme,
                 starRules = starRules,
                 onSaveStar = onSaveStar,
                 notice = dataNotice,

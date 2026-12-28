@@ -398,6 +398,7 @@ private fun EmptyDay(modifier: Modifier = Modifier) {
         Text(
             text = "Пустой день",
             style = MaterialTheme.typography.titleLarge,
+            color = Color.White,
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(8.dp))

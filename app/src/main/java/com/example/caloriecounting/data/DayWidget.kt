@@ -30,10 +30,10 @@ private val markIds = intArrayOf(
     R.id.day_widget_mark_4
 )
 
-private const val Ink = 0xFF1C1B19.toInt()
-private const val Muted = 0xFF756E66.toInt()
-private const val Faint = 0xFFC8C0B4.toInt()
-private const val Stamp = 0xFFC8362C.toInt()
+private const val Ink = 0xFFF3EFE6.toInt()
+private const val Muted = 0xFFB2A89C.toInt()
+private const val Faint = 0xFF6A635A.toInt()
+private const val Stamp = 0xFFFF6B5C.toInt()
 
 object DayWidget {
     fun refresh(context: Context) {

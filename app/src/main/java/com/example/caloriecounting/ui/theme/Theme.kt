@@ -3,11 +3,11 @@ package com.example.caloriecounting.ui.theme
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -24,32 +24,6 @@ private fun Context.findActivity(): Activity? {
     }
     return null
 }
-
-fun themeIsDark(mode: String, systemDark: Boolean): Boolean = when (mode) {
-    ThemeLight -> false
-    ThemeDark -> true
-    else -> systemDark
-}
-
-private val LightColorScheme = lightColorScheme(
-    primary = Stamp,
-    onPrimary = PaperRaised,
-    primaryContainer = Stamp,
-    onPrimaryContainer = PaperRaised,
-    secondary = Ink,
-    onSecondary = Paper,
-    background = Paper,
-    onBackground = Ink,
-    surface = PaperRaised,
-    onSurface = Ink,
-    surfaceVariant = BarIdle,
-    onSurfaceVariant = Muted,
-    outline = Rule,
-    inverseSurface = Ink,
-    inverseOnSurface = Paper,
-    error = Stamp,
-    onError = PaperRaised
-)
 
 private val DarkColorScheme = darkColorScheme(
     primary = NightStamp,
@@ -73,7 +47,6 @@ private val DarkColorScheme = darkColorScheme(
 
 @Composable
 fun CalorieCountingTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
     val view = LocalView.current
@@ -81,14 +54,17 @@ fun CalorieCountingTheme(
     if (!view.isInEditMode && activity != null) {
         SideEffect {
             WindowCompat.getInsetsController(activity.window, view).apply {
-                isAppearanceLightStatusBars = !darkTheme
-                isAppearanceLightNavigationBars = !darkTheme
+                isAppearanceLightStatusBars = false
+                isAppearanceLightNavigationBars = false
             }
         }
     }
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
-        typography = Typography,
-        content = content
-    )
+        colorScheme = DarkColorScheme,
+        typography = Typography
+    ) {
+        CompositionLocalProvider(LocalContentColor provides DarkColorScheme.onBackground) {
+            content()
+        }
+    }
 }
