@@ -15,7 +15,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="0 дней"
-        android:textColor="#1C1B19"
+        android:textColor="#F3EFE6"
         android:textSize="28sp"
         android:textStyle="bold" />
 
@@ -25,7 +25,7 @@
         android:layout_height="wrap_content"
         android:paddingTop="2dp"
         android:text="Начать день?"
-        android:textColor="#756E66"
+        android:textColor="#B2A89C"
         android:textSize="16sp" />
 
     <LinearLayout
@@ -46,7 +46,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Пн"
-                android:textColor="#756E66"
+                android:textColor="#B2A89C"
                 android:textSize="13sp" />
 
             <TextView
@@ -54,7 +54,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="○"
-                android:textColor="#C8C0B4"
+                android:textColor="#6A635A"
                 android:textSize="18sp" />
         </LinearLayout>
 
@@ -70,7 +70,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Вт"
-                android:textColor="#756E66"
+                android:textColor="#B2A89C"
                 android:textSize="13sp" />
 
             <TextView
@@ -78,7 +78,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="○"
-                android:textColor="#C8C0B4"
+                android:textColor="#6A635A"
                 android:textSize="18sp" />
         </LinearLayout>
 
@@ -94,7 +94,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Ср"
-                android:textColor="#756E66"
+                android:textColor="#B2A89C"
                 android:textSize="13sp" />
 
             <TextView
@@ -102,7 +102,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="○"
-                android:textColor="#C8C0B4"
+                android:textColor="#6A635A"
                 android:textSize="18sp" />
         </LinearLayout>
 
@@ -118,7 +118,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Чт"
-                android:textColor="#756E66"
+                android:textColor="#B2A89C"
                 android:textSize="13sp" />
 
             <TextView
@@ -126,7 +126,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="○"
-                android:textColor="#C8C0B4"
+                android:textColor="#6A635A"
                 android:textSize="18sp" />
         </LinearLayout>
 
@@ -142,7 +142,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Пт"
-                android:textColor="#756E66"
+                android:textColor="#B2A89C"
                 android:textSize="13sp" />
 
             <TextView
@@ -150,7 +150,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="●"
-                android:textColor="#C8362C"
+                android:textColor="#FF6B5C"
                 android:textSize="18sp" />
         </LinearLayout>
     </LinearLayout>

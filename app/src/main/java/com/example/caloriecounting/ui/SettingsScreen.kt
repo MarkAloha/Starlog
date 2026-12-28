@@ -36,9 +36,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.caloriecounting.ui.theme.ThemeDark
-import com.example.caloriecounting.ui.theme.ThemeLight
-import com.example.caloriecounting.ui.theme.ThemeSystem
 
 @Composable
 fun SettingsScreen(
@@ -51,8 +48,6 @@ fun SettingsScreen(
     goalWeight: Int,
     foodBaseKey: String,
     geminiKey: String,
-    themeMode: String,
-    onTheme: (String) -> Unit,
     starRules: StarRules,
     onSaveStar: (Int, Int, Int) -> Unit,
     notice: String?,
@@ -117,26 +112,6 @@ fun SettingsScreen(
             )
         }
         Spacer(Modifier.height(20.dp))
-        SettingsIsland {
-        Text(
-            text = "ТЕМА",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SexChip("Авто", themeMode == ThemeSystem, Modifier.weight(1f)) { onTheme(ThemeSystem) }
-            SexChip("Светлая", themeMode == ThemeLight, Modifier.weight(1f)) { onTheme(ThemeLight) }
-            SexChip("Тёмная", themeMode == ThemeDark, Modifier.weight(1f)) { onTheme(ThemeDark) }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "Авто повторяет тему телефона.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        }
-        Spacer(Modifier.height(12.dp))
         SettingsIsland {
         Text(
             text = "ЗВЁЗДНЫЙ ДЕНЬ",

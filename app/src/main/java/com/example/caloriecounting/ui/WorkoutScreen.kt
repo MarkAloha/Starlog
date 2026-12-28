@@ -42,6 +42,7 @@ import com.example.caloriecounting.data.inputLabels
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -104,7 +105,12 @@ fun WorkoutScreen(
                         .padding(horizontal = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("Пустой день", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                    Text(
+                        "Пустой день",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Color.White,
+                        textAlign = TextAlign.Center
+                    )
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = "Добавь активность — она появится в этом списке.",
